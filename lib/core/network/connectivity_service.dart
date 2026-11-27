@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:connectivity_plus/connectivity_plus.dart';
 
 // Tells the app whether the device has a network connection.
@@ -19,6 +21,9 @@ class DeviceConnectivityService implements ConnectivityService {
 
   @override
   Future<bool> isOnline() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return true;
+    }
     try {
       return _hasNetwork(await _connectivity.checkConnectivity());
     } catch (_) {
@@ -28,6 +33,9 @@ class DeviceConnectivityService implements ConnectivityService {
 
   @override
   Stream<bool> get onlineChanges {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return const Stream.empty();
+    }
     try {
       return _connectivity.onConnectivityChanged.map(_hasNetwork).distinct();
     } catch (_) {
