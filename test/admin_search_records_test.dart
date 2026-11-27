@@ -4,6 +4,12 @@ import 'package:campusfind_flutter/features/admin/data/admin_records_local_stora
 import 'package:campusfind_flutter/features/admin/domain/admin_record_item.dart';
 import 'package:campusfind_flutter/features/admin/presentation/admin_search_records_screen.dart';
 import 'package:campusfind_flutter/features/admin/viewmodel/admin_search_records_view_model.dart';
+import 'package:campusfind_flutter/core/network/connectivity_service.dart';
+import 'package:campusfind_flutter/features/auth/data/auth_service.dart';
+import 'package:campusfind_flutter/features/found_inventory/data/firestore_found_inventory_repository.dart';
+import 'package:campusfind_flutter/features/found_inventory/data/found_inventory_cache.dart';
+import 'package:campusfind_flutter/features/found_inventory/presentation/found_inventory_detail_screen.dart';
+import 'package:campusfind_flutter/features/found_inventory/viewmodel/found_inventory_detail_view_model.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -111,24 +117,30 @@ void main() {
   }
 
   group('AdminSearchRecordsViewModel', () {
-    test('loads found items and lost reports, defaults to found inventory tab', () async {
-      final db = makeDatabase();
-      final viewModel = AdminSearchRecordsViewModel(
-        foundItemRepository: FoundItemRepository(firestore: db),
-        lostReportRepository: LostReportRepository(firestore: db),
-      );
+    test(
+      'loads found items and lost reports, defaults to found inventory tab',
+      () async {
+        final db = makeDatabase();
+        final viewModel = AdminSearchRecordsViewModel(
+          foundItemRepository: FoundItemRepository(firestore: db),
+          lostReportRepository: LostReportRepository(firestore: db),
+        );
 
-      await viewModel.loadRecords();
+        await viewModel.loadRecords();
 
-      expect(viewModel.selectedTab, AdminRecordType.foundInventory);
-      // 3 found items
-      expect(viewModel.records.length, 3);
-      expect(viewModel.records.map((r) => r.title), containsAll([
-        'Scientific calculator',
-        'Laptop charger',
-        'Black USB-C charger',
-      ]));
-    });
+        expect(viewModel.selectedTab, AdminRecordType.foundInventory);
+        // 3 found items
+        expect(viewModel.records.length, 3);
+        expect(
+          viewModel.records.map((r) => r.title),
+          containsAll([
+            'Scientific calculator',
+            'Laptop charger',
+            'Black USB-C charger',
+          ]),
+        );
+      },
+    );
 
     test('switches tab to lost reports', () async {
       final db = makeDatabase();
@@ -143,10 +155,10 @@ void main() {
       await viewModel.selectTab(AdminRecordType.lostReport);
       expect(viewModel.selectedTab, AdminRecordType.lostReport);
       expect(viewModel.records.length, 2);
-      expect(viewModel.records.map((r) => r.title), containsAll([
-        'Brown leather wallet',
-        'Car keys',
-      ]));
+      expect(
+        viewModel.records.map((r) => r.title),
+        containsAll(['Brown leather wallet', 'Car keys']),
+      );
     });
 
     test('filters records by query matching title, location, description or author', () async {
@@ -199,41 +211,118 @@ void main() {
       expect(viewModel.records.single.title, 'Scientific calculator');
     });
 
-    test('local storage: persists and restores records for offline availability', () async {
-      final db = makeDatabase();
-      final storage = _FakeLocalStorage();
+    test(
+      'local storage: persists and restores records for offline availability',
+      () async {
+        final db = makeDatabase();
+        final storage = _FakeLocalStorage();
 
-      final viewModel1 = AdminSearchRecordsViewModel(
-        foundItemRepository: FoundItemRepository(firestore: db),
-        lostReportRepository: LostReportRepository(firestore: db),
-        localStorage: storage,
-      );
+        final viewModel1 = AdminSearchRecordsViewModel(
+          foundItemRepository: FoundItemRepository(firestore: db),
+          lostReportRepository: LostReportRepository(firestore: db),
+          localStorage: storage,
+        );
 
-      await viewModel1.loadRecords();
-      // 3 found items + 2 lost reports with Claim available (Backpack with status 'reported' is excluded)
-      expect(storage.savedList.length, 5);
+        await viewModel1.loadRecords();
+        // 3 found items + 2 lost reports with Claim available (Backpack with status 'reported' is excluded)
+        expect(storage.savedList.length, 5);
 
-      // Loading when network is offline/unavailable restores cached items from local storage:
-      final offlineDb = FakeFirestore(
-        errors: {
-          'foundItems': StateError('network unreachable'),
-        },
-      );
-      final viewModel2 = AdminSearchRecordsViewModel(
-        foundItemRepository: FoundItemRepository(firestore: offlineDb),
-        lostReportRepository: LostReportRepository(firestore: offlineDb),
-        localStorage: storage,
-      );
+        // Loading when network is offline/unavailable restores cached items from local storage:
+        final offlineDb = FakeFirestore(
+          errors: {'foundItems': StateError('network unreachable')},
+        );
+        final viewModel2 = AdminSearchRecordsViewModel(
+          foundItemRepository: FoundItemRepository(firestore: offlineDb),
+          lostReportRepository: LostReportRepository(firestore: offlineDb),
+          localStorage: storage,
+        );
 
-      await viewModel2.loadRecords();
-      expect(viewModel2.records.length, 3); // 3 found items in default tab
-      await viewModel2.selectTab(AdminRecordType.lostReport);
-      expect(viewModel2.records.length, 2); // 2 claim-available lost reports
-    });
+        await viewModel2.loadRecords();
+        expect(viewModel2.records.length, 3); // 3 found items in default tab
+        await viewModel2.selectTab(AdminRecordType.lostReport);
+        expect(viewModel2.records.length, 2); // 2 claim-available lost reports
+      },
+    );
   });
 
   group('AdminSearchRecordsScreen Widget', () {
-    testWidgets('renders A03 mockup layout and responds to interactions', (tester) async {
+    testWidgets(
+      'found record opens A05 and returning preserves search and cache',
+      (tester) async {
+        final db = makeDatabase();
+        db.documents['foundItemPrivate/found-1'] = {
+          'privateOwnershipDetail': 'Scratch near screen',
+        };
+        final searchModel = AdminSearchRecordsViewModel(
+          foundItemRepository: FoundItemRepository(firestore: db),
+          lostReportRepository: LostReportRepository(firestore: db),
+          localStorage: _FakeLocalStorage(),
+        );
+        addTearDown(searchModel.dispose);
+        await searchModel.loadRecords();
+        final detailRepository = FirestoreFoundInventoryRepository(
+          firestore: db,
+          cache: FoundInventoryCache(),
+        );
+        final detailModels = <FoundInventoryDetailViewModel>[];
+        addTearDown(() {
+          for (final model in detailModels) {
+            model.dispose();
+          }
+        });
+        final openedIds = <String>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: AdminSearchRecordsScreen(
+              viewModel: searchModel,
+              foundInventoryDetailBuilder: (id) {
+                openedIds.add(id);
+                final model = FoundInventoryDetailViewModel(
+                  repository: detailRepository,
+                  authService: _AdminAuth(),
+                  connectivity: _OnlineConnectivity(),
+                );
+                detailModels.add(model);
+                return FoundInventoryDetailScreen(itemId: id, viewModel: model);
+              },
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), 'calculator');
+        await tester.pumpAndSettle();
+        expect(searchModel.records.single.id, 'found-1');
+
+        for (var visit = 0; visit < 2; visit++) {
+          await tester.tap(find.text('Scientific calculator'));
+          await tester.pumpAndSettle();
+          expect(find.byType(FoundInventoryDetailScreen), findsOneWidget);
+          expect(find.text('Scratch near screen'), findsOneWidget);
+          await tester.tap(find.byTooltip('Back'));
+          await tester.pumpAndSettle();
+          expect(searchModel.selectedTab, AdminRecordType.foundInventory);
+          expect(searchModel.searchQuery, 'calculator');
+          expect(find.text('calculator'), findsOneWidget);
+          expect(find.text('Scientific calculator'), findsOneWidget);
+        }
+        expect(openedIds, ['found-1', 'found-1']);
+        expect(
+          db.documentReads.where((path) => path == 'foundItems/found-1').length,
+          1,
+        );
+        expect(
+          db.documentReads
+              .where((path) => path == 'foundItemPrivate/found-1')
+              .length,
+          2,
+        );
+      },
+    );
+
+    testWidgets('renders A03 mockup layout and responds to interactions', (
+      tester,
+    ) async {
       final db = makeDatabase();
       final storage = _FakeLocalStorage();
       final viewModel = AdminSearchRecordsViewModel(
@@ -244,9 +333,7 @@ void main() {
       await viewModel.loadRecords();
 
       await tester.pumpWidget(
-        MaterialApp(
-          home: AdminSearchRecordsScreen(viewModel: viewModel),
-        ),
+        MaterialApp(home: AdminSearchRecordsScreen(viewModel: viewModel)),
       );
 
       await tester.pumpAndSettle();
@@ -314,6 +401,22 @@ void main() {
       expect(find.text('Close'), findsNothing);
     });
   });
+}
+
+class _AdminAuth extends AuthService {
+  @override
+  String? get currentUserId => 'admin-1';
+
+  @override
+  Future<String?> verifyAdminRole() async => null;
+}
+
+class _OnlineConnectivity implements ConnectivityService {
+  @override
+  Future<bool> isOnline() async => true;
+
+  @override
+  Stream<bool> get onlineChanges => const Stream.empty();
 }
 
 class _FakeLocalStorage extends AdminRecordsLocalStorage {

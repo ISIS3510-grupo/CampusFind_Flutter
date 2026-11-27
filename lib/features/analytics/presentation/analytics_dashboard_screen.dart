@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import '../../admin/presentation/admin_search_records_screen.dart';
 import '../../auth/data/auth_service.dart';
 import '../../auth/presentation/login_screen.dart';
-import '../../found_inventory/presentation/found_inventory_entry.dart';
 import '../viewmodel/report_bottleneck_view_model.dart';
 import '../viewmodel/report_registration_time_view_model.dart';
 import 'report_bottleneck_panel.dart';
@@ -97,8 +96,6 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  FoundInventoryEntry(authService: widget.authService),
-                  const SizedBox(height: 20),
                   ReportBottleneckPanel(
                     viewModel: widget.reportBottleneckViewModel,
                   ),
@@ -140,18 +137,9 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
             activeIcon: Icon(Icons.home),
             label: 'Dashboard',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search),
-            label: 'Search',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.add),
-            label: 'Register',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.check),
-            label: 'Claims',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Search'),
+          BottomNavigationBarItem(icon: Icon(Icons.add), label: 'Register'),
+          BottomNavigationBarItem(icon: Icon(Icons.check), label: 'Claims'),
         ],
       ),
     );
