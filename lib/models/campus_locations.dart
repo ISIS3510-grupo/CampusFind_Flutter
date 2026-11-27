@@ -17,20 +17,20 @@ class CampusLocation {
 
   /// Crea una instancia desde un documento de Firestore.
   factory CampusLocation.fromFirestore(DocumentSnapshot doc) {
-    final data = doc.data() as Map<String, dynamic>;
-    /* final geo = data['location'];
+    final data = (doc.data() as Map<String, dynamic>?) ?? {};
+    final geo = data['location'];
     final double lat = geo is GeoPoint
         ? geo.latitude
         : (data['latitude'] as num?)?.toDouble() ?? 0.0;
     final double lng = geo is GeoPoint
         ? geo.longitude
-        : (data['longitude'] as num?)?.toDouble() ?? 0.0; */
+        : (data['longitude'] as num?)?.toDouble() ?? 0.0;
 
     return CampusLocation(
       id: doc.id,
-      name: data['name'] ?? '',
-      latitude: (data['latitude'] as num).toDouble(),
-      longitude: (data['longitude'] as num).toDouble(),
+      name: (data['name'] as String?) ?? 'Campus Building',
+      latitude: lat,
+      longitude: lng,
     );
   }
 
@@ -48,7 +48,9 @@ class CampusLocation {
   }
 }
 
-/// Lista de respaldo (fallback) en caso de fallar la consulta a Firestore o no haber conexión.
+// Lista de respaldo (fallback) en caso de fallar la consulta a Firestore o no haber conexión.
+//Fault tolerance: it is only used there is no internet connection, Eventual Connectivity strategy to guarantee continuidad del negocio
+
 const List<CampusLocation> defaultUniandesLocations = [
   CampusLocation(
     id: 'ML',

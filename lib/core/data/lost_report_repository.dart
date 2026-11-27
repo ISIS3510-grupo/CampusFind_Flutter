@@ -43,4 +43,17 @@ class LostReportRepository {
     reports.sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
     return reports.isEmpty ? null : reports.first;
   }
+
+  Future<List<LostReport>> getAllLostReports() async {
+    final snapshot = await (firestore ?? FirebaseFirestore.instance)
+        .collection('lostReports')
+        .get();
+    final list = <LostReport>[];
+    for (final doc in snapshot.docs) {
+      try {
+        list.add(LostReport.fromFirestore(doc.id, doc.data()));
+      } catch (_) {}
+    }
+    return list;
+  }
 }
