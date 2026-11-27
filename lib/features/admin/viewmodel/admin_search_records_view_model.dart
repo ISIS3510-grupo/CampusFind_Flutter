@@ -8,7 +8,9 @@ import '../../../core/data/lost_report_repository.dart';
 import '../../../core/models/found_item.dart';
 import '../../../core/models/lost_report.dart';
 import '../data/admin_records_local_storage.dart';
+import '../data/pending_claim_repository.dart';
 import '../domain/admin_record_item.dart';
+import '../domain/pending_claim_reference.dart';
 
 /// Parameters for filtering admin records across a worker isolate.
 /// Plain immutable data object that safely crosses isolate memory boundaries.
@@ -32,15 +34,21 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
   AdminSearchRecordsViewModel({
     FoundItemRepository? foundItemRepository,
     LostReportRepository? lostReportRepository,
+    PendingClaimRepository? pendingClaimRepository,
     AdminRecordsFilterWorker? filterWorker,
     AdminRecordsLocalStorage? localStorage,
-  }) : _foundItemRepository = foundItemRepository ?? const FoundItemRepository(),
-       _lostReportRepository = lostReportRepository ?? const LostReportRepository(),
+  }) : _foundItemRepository =
+           foundItemRepository ?? const FoundItemRepository(),
+       _lostReportRepository =
+           lostReportRepository ?? const LostReportRepository(),
+       _pendingClaimRepository =
+           pendingClaimRepository ?? const PendingClaimRepository(),
        _filterWorker = filterWorker ?? _filterInIsolate,
        _localStorage = localStorage ?? const AdminRecordsLocalStorage();
 
   final FoundItemRepository _foundItemRepository;
   final LostReportRepository _lostReportRepository;
+  final PendingClaimRepository _pendingClaimRepository;
   final AdminRecordsFilterWorker _filterWorker;
   final AdminRecordsLocalStorage _localStorage;
 
@@ -93,27 +101,32 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
     try {
       final foundFuture = _foundItemRepository.getAllFoundItems();
       final lostFuture = _lostReportRepository.getAllLostReports();
+      final claimsFuture = _pendingClaimRepository.getPendingClaims();
 
-      final results = await Future.wait([foundFuture, lostFuture]);
+      final results = await Future.wait([
+        foundFuture,
+        lostFuture,
+        claimsFuture,
+      ]);
       if (_disposed) return;
 
       final foundItems = results[0] as List<FoundItem>;
       final lostReports = results[1] as List<LostReport>;
 
-      // Business rule: Only show lost reports that have Claim available
-      // (status: 'found' or 'ready_for_pickup', or timestamps indicating located item)
+      final pendingReportIds = (results[2] as List<PendingClaimReference>)
+          .map((claim) => claim.reportId)
+          .toSet();
+      // A claim, rather than a report status or historical timestamp, makes
+      // an unfinished report available for review. One card per report.
       final claimAvailableReports = lostReports.where((r) {
         final status = r.status.trim().toLowerCase();
-        return status == 'found' ||
-            status == 'ready_for_pickup' ||
-            status == 'claim_available' ||
-            r.foundAt != null ||
-            r.readyForPickupAt != null;
+        return pendingReportIds.contains(r.id) &&
+            status != 'claimed' &&
+            status != 'closed';
       }).toList();
 
       final combined = <AdminRecordItem>[
-        for (final item in foundItems)
-          AdminRecordItem.fromFoundItem(item),
+        for (final item in foundItems) AdminRecordItem.fromFoundItem(item),
         for (final report in claimAvailableReports)
           AdminRecordItem.fromLostReport(report),
       ];
@@ -202,7 +215,9 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
 // Top-level and free of Flutter and Firebase, so a worker isolate can run it.
 // Multithreading tactic: matches query against title, description, locationName
 // and author (email/user) in a dedicated background thread.
-List<AdminRecordItem> computeFilteredAdminRecords(AdminSearchFilterParams params) {
+List<AdminRecordItem> computeFilteredAdminRecords(
+  AdminSearchFilterParams params,
+) {
   final cleanQuery = params.query.trim().toLowerCase();
 
   return params.records.where((record) {

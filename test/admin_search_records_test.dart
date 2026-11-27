@@ -1,6 +1,7 @@
 import 'package:campusfind_flutter/core/data/found_item_repository.dart';
 import 'package:campusfind_flutter/core/data/lost_report_repository.dart';
 import 'package:campusfind_flutter/features/admin/data/admin_records_local_storage.dart';
+import 'package:campusfind_flutter/features/admin/data/pending_claim_repository.dart';
 import 'package:campusfind_flutter/features/admin/domain/admin_record_item.dart';
 import 'package:campusfind_flutter/features/admin/presentation/admin_search_records_screen.dart';
 import 'package:campusfind_flutter/features/admin/viewmodel/admin_search_records_view_model.dart';
@@ -94,7 +95,7 @@ void main() {
           location: 'SD Building',
           date: dateSep9,
           description: 'Contains ID card',
-          status: 'found', // Claim available
+          status: 'reported', // A pending claim, not status, controls A03.
         ),
         'lostReports/lost-2': lostData(
           title: 'Car keys',
@@ -102,7 +103,7 @@ void main() {
           location: 'W Building',
           date: dateSep11,
           description: 'Renault key fob',
-          status: 'ready_for_pickup', // Claim available
+          status: 'ready_for_pickup',
         ),
         'lostReports/lost-3': lostData(
           title: 'Backpack',
@@ -110,8 +111,26 @@ void main() {
           location: 'ML Building',
           date: dateSep11,
           description: 'Blue Jansport',
-          status: 'reported', // Still searching: NO claim available
+          status: 'reported', // No pending claim.
         ),
+        'claims/claim-1': {
+          'reportId': 'lost-1',
+          'foundItemId': 'found-1',
+          'claimantUid': 'Camilo',
+          'status': 'pending',
+        },
+        'claims/claim-2': {
+          'reportId': 'lost-2',
+          'foundItemId': 'found-2',
+          'claimantUid': 'Maria',
+          'status': 'pending',
+        },
+        'claims/claim-1b': {
+          'reportId': 'lost-1',
+          'foundItemId': 'found-3',
+          'claimantUid': 'Camilo',
+          'status': 'pending',
+        },
       },
     );
   }
@@ -124,6 +143,7 @@ void main() {
         final viewModel = AdminSearchRecordsViewModel(
           foundItemRepository: FoundItemRepository(firestore: db),
           lostReportRepository: LostReportRepository(firestore: db),
+          pendingClaimRepository: PendingClaimRepository(firestore: db),
         );
 
         await viewModel.loadRecords();
@@ -147,6 +167,7 @@ void main() {
       final viewModel = AdminSearchRecordsViewModel(
         foundItemRepository: FoundItemRepository(firestore: db),
         lostReportRepository: LostReportRepository(firestore: db),
+        pendingClaimRepository: PendingClaimRepository(firestore: db),
       );
 
       await viewModel.loadRecords();
@@ -161,11 +182,34 @@ void main() {
       );
     });
 
+    test(
+      'deduplicates pending claims and excludes finalized reports',
+      () async {
+        final db = makeDatabase();
+        db.documents['lostReports/lost-2']!['status'] = 'claimed';
+        final viewModel = AdminSearchRecordsViewModel(
+          foundItemRepository: FoundItemRepository(firestore: db),
+          lostReportRepository: LostReportRepository(firestore: db),
+          pendingClaimRepository: PendingClaimRepository(firestore: db),
+        );
+        addTearDown(viewModel.dispose);
+        await viewModel.loadRecords();
+        await viewModel.selectTab(AdminRecordType.lostReport);
+        expect(viewModel.records.map((record) => record.id), ['lost-1']);
+
+        db.documents['claims/claim-1']!['status'] = 'rejected';
+        db.documents['claims/claim-1b']!['status'] = 'delivered';
+        await viewModel.loadRecords();
+        expect(viewModel.records, isEmpty);
+      },
+    );
+
     test('filters records by query matching title, location, description or author', () async {
       final db = makeDatabase();
       final viewModel = AdminSearchRecordsViewModel(
         foundItemRepository: FoundItemRepository(firestore: db),
         lostReportRepository: LostReportRepository(firestore: db),
+        pendingClaimRepository: PendingClaimRepository(firestore: db),
       );
 
       await viewModel.loadRecords();
@@ -196,6 +240,7 @@ void main() {
       final viewModel = AdminSearchRecordsViewModel(
         foundItemRepository: FoundItemRepository(firestore: db),
         lostReportRepository: LostReportRepository(firestore: db),
+        pendingClaimRepository: PendingClaimRepository(firestore: db),
         filterWorker: (params) async {
           workerExecuted = true;
           return computeFilteredAdminRecords(params);
@@ -220,6 +265,7 @@ void main() {
         final viewModel1 = AdminSearchRecordsViewModel(
           foundItemRepository: FoundItemRepository(firestore: db),
           lostReportRepository: LostReportRepository(firestore: db),
+          pendingClaimRepository: PendingClaimRepository(firestore: db),
           localStorage: storage,
         );
 
@@ -234,6 +280,7 @@ void main() {
         final viewModel2 = AdminSearchRecordsViewModel(
           foundItemRepository: FoundItemRepository(firestore: offlineDb),
           lostReportRepository: LostReportRepository(firestore: offlineDb),
+          pendingClaimRepository: PendingClaimRepository(firestore: offlineDb),
           localStorage: storage,
         );
 
@@ -251,11 +298,12 @@ void main() {
       (tester) async {
         final db = makeDatabase();
         db.documents['foundItemPrivate/found-1'] = {
-          'privateOwnershipDetail': 'Scratch near screen',
+          'privateCharacteristics': 'Scratch near screen',
         };
         final searchModel = AdminSearchRecordsViewModel(
           foundItemRepository: FoundItemRepository(firestore: db),
           lostReportRepository: LostReportRepository(firestore: db),
+          pendingClaimRepository: PendingClaimRepository(firestore: db),
           localStorage: _FakeLocalStorage(),
         );
         addTearDown(searchModel.dispose);
@@ -328,12 +376,34 @@ void main() {
       final viewModel = AdminSearchRecordsViewModel(
         foundItemRepository: FoundItemRepository(firestore: db),
         lostReportRepository: LostReportRepository(firestore: db),
+        pendingClaimRepository: PendingClaimRepository(firestore: db),
         localStorage: storage,
       );
       await viewModel.loadRecords();
 
       await tester.pumpWidget(
-        MaterialApp(home: AdminSearchRecordsScreen(viewModel: viewModel)),
+        MaterialApp(
+          home: AdminSearchRecordsScreen(
+            viewModel: viewModel,
+            claimReviewBuilder: (id) => Scaffold(
+              body: Column(
+                children: [
+                  Text('Review $id'),
+                  Builder(
+                    builder: (context) => TextButton(
+                      onPressed: () {
+                        db.documents['claims/claim-1']!['status'] = 'delivered';
+                        db.documents['claims/claim-1b']!['status'] = 'rejected';
+                        Navigator.of(context).pop(true);
+                      },
+                      child: const Text('Complete review'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
       );
 
       await tester.pumpAndSettle();
@@ -384,21 +454,16 @@ void main() {
       expect(find.text('Brown leather wallet'), findsOneWidget);
       expect(find.text('Car keys'), findsNothing);
 
-      // Tap card to open detail modal sheet
+      expect(find.text('Claim Available'), findsNWidgets(1));
+      // Tap card to open A06 and refresh after a successful review.
       await tester.tap(find.text('Brown leather wallet'));
       await tester.pumpAndSettle();
-
-      expect(find.text('Details'), findsOneWidget);
-      expect(find.text('Contains ID card'), findsOneWidget);
-      final closeButton = find.text('Close');
-      await tester.ensureVisible(closeButton);
-      expect(closeButton, findsOneWidget);
-
-      // Close modal
-      await tester.tap(closeButton);
+      expect(find.text('Review lost-1'), findsOneWidget);
+      await tester.tap(find.text('Complete review'));
       await tester.pumpAndSettle();
-
-      expect(find.text('Close'), findsNothing);
+      expect(find.text('Brown leather wallet'), findsNothing);
+      expect(viewModel.searchQuery, 'wallet');
+      expect(viewModel.selectedTab, AdminRecordType.lostReport);
     });
   });
 }

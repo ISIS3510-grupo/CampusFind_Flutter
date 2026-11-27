@@ -70,7 +70,7 @@ class FirestoreFoundInventoryRepository implements FoundInventoryRepository {
           .collection('foundItemPrivate')
           .doc(id)
           .get(const GetOptions(source: Source.server));
-      return snapshot.data()?['privateOwnershipDetail'] as String?;
+      return snapshot.data()?['privateCharacteristics'] as String?;
     } finally {
       debugPrint('Firestore request duration: ${watch.elapsedMilliseconds}ms');
     }

@@ -1,5 +1,7 @@
 import 'dart:convert';
+
 import 'package:shared_preferences/shared_preferences.dart';
+
 import '../domain/admin_record_item.dart';
 
 /// Local storage service for admin search records.
@@ -9,7 +11,8 @@ class AdminRecordsLocalStorage {
 
   final SharedPreferences? prefs;
 
-  static const String _storageKey = 'admin_records_cache_v1';
+  // v1 contained report cards inferred from status without a pending claim.
+  static const String _storageKey = 'admin_records_cache_v2';
 
   Future<SharedPreferences> _getPrefs() async =>
       prefs ?? await SharedPreferences.getInstance();

@@ -16,7 +16,7 @@ void main() {
             'privateOwnershipDetail': 'must never be cached',
           },
           'foundItemPrivate/one': {
-            'privateOwnershipDetail': 'Scratch near screen',
+            'privateCharacteristics': 'Scratch near screen',
           },
         },
       );

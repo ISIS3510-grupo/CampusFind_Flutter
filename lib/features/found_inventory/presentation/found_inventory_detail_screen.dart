@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/storage_image.dart';
+import '../../admin/presentation/admin_claim_review_screen.dart';
 import '../data/firestore_found_inventory_repository.dart';
 import '../domain/found_inventory_item.dart';
 import '../viewmodel/found_inventory_detail_view_model.dart';
@@ -31,6 +32,7 @@ class _FoundInventoryDetailScreenState
     extends State<FoundInventoryDetailScreen> {
   late final FoundInventoryDetailViewModel _viewModel;
   late final bool _ownsViewModel;
+  bool _changed = false;
 
   @override
   void initState() {
@@ -68,6 +70,7 @@ class _FoundInventoryDetailScreenState
     try {
       final changed = await action(widget.itemId);
       if (changed) {
+        _changed = true;
         _viewModel.invalidate(widget.itemId);
         await _viewModel.refresh(widget.itemId);
       }
@@ -82,33 +85,56 @@ class _FoundInventoryDetailScreenState
     }
   }
 
+  Future<bool> _openClaimReview(String itemId) async =>
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => AdminClaimReviewScreen(foundItemId: itemId),
+        ),
+      ) ??
+      false;
+
+  Future<bool> _openWalkIn(String itemId) async =>
+      await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) =>
+              AdminClaimReviewScreen(foundItemId: itemId, walkIn: true),
+        ),
+      ) ??
+      false;
+
   @override
   Widget build(BuildContext context) {
-    return ListenableBuilder(
-      listenable: _viewModel,
-      builder: (context, _) => Scaffold(
-        backgroundColor: Colors.white,
-        appBar: AppBar(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) Navigator.of(context).pop(_changed);
+      },
+      child: ListenableBuilder(
+        listenable: _viewModel,
+        builder: (context, _) => Scaffold(
           backgroundColor: Colors.white,
-          foregroundColor: Colors.black,
-          automaticallyImplyLeading: false,
-          title: const Text('Found inventory item'),
-          actions: [
-            IconButton(
-              tooltip: 'Refresh item',
-              icon: const Icon(Icons.refresh),
-              onPressed: _viewModel.isLoading
-                  ? null
-                  : () => _viewModel.refresh(widget.itemId),
-            ),
-            IconButton(
-              tooltip: 'Back',
-              icon: const Icon(Icons.arrow_back),
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-          ],
+          appBar: AppBar(
+            backgroundColor: Colors.white,
+            foregroundColor: Colors.black,
+            automaticallyImplyLeading: false,
+            title: const Text('Found inventory item'),
+            actions: [
+              IconButton(
+                tooltip: 'Refresh item',
+                icon: const Icon(Icons.refresh),
+                onPressed: _viewModel.isLoading
+                    ? null
+                    : () => _viewModel.refresh(widget.itemId),
+              ),
+              IconButton(
+                tooltip: 'Back',
+                icon: const Icon(Icons.arrow_back),
+                onPressed: () => Navigator.of(context).pop(_changed),
+              ),
+            ],
+          ),
+          body: SafeArea(child: _body()),
         ),
-        body: SafeArea(child: _body()),
       ),
     );
   }
@@ -232,7 +258,7 @@ class _FoundInventoryDetailScreenState
         style: FilledButton.styleFrom(backgroundColor: Colors.black),
         onPressed: _viewModel.canUseOnlineActions
             ? () => _perform(
-                widget.onOpenClaimReview,
+                widget.onOpenClaimReview ?? _openClaimReview,
                 'Claim review is pending (A06).',
               )
             : null,
@@ -249,7 +275,7 @@ class _FoundInventoryDetailScreenState
         ),
         onPressed: _viewModel.canUseOnlineActions
             ? () => _perform(
-                widget.onRegisterWalkInDelivery,
+                widget.onRegisterWalkInDelivery ?? _openWalkIn,
                 'Walk-in delivery registration is pending.',
               )
             : null,

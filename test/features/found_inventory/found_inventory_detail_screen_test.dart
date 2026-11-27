@@ -45,7 +45,7 @@ void main() {
         documents: {
           'foundItems/one': foundItemData(),
           'foundItemPrivate/one': {
-            'privateOwnershipDetail': 'Scratch near screen',
+            'privateCharacteristics': 'Scratch near screen',
           },
         },
       );
@@ -142,7 +142,7 @@ void main() {
       final firestore = FakeFirestore(
         documents: {
           'foundItems/one': foundItemData(),
-          'foundItemPrivate/one': {'privateOwnershipDetail': 'Secret'},
+          'foundItemPrivate/one': {'privateCharacteristics': 'Secret'},
         },
       );
       final repository = FirestoreFoundInventoryRepository(
