@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 
+import '../../found_inventory/data/found_inventory_runtime.dart';
 import 'microsoft_sign_in.dart';
 
 class AuthService {
@@ -137,6 +138,7 @@ class AuthService {
 
   Future<void> signOut() async {
     await _auth.signOut();
+    FoundInventoryRuntime.clear();
     // Students who came in with Microsoft also leave MSAL; a failure there
     // must not keep them signed in.
     try {
@@ -197,6 +199,7 @@ class AuthService {
       if (profile.data()?['role'] != 'admin') {
         return 'This account does not have staff access.';
       }
+      FoundInventoryRuntime.markVerified(user.uid);
       return null;
     } catch (_) {
       return 'Unable to verify your staff account. Please try again.';

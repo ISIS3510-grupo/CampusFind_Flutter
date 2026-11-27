@@ -1,4 +1,6 @@
 import 'package:campusfind_flutter/features/auth/data/auth_service.dart';
+import 'package:campusfind_flutter/features/found_inventory/data/found_inventory_runtime.dart';
+import 'package:campusfind_flutter/features/found_inventory/domain/found_inventory_item.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,7 @@ void main() {
   late AuthService service;
 
   setUp(() {
+    FoundInventoryRuntime.clear();
     auth = FakeFirebaseAuthClient(signInUser: FakeFirebaseUser());
     database = FakeFirestore(
       documents: {
@@ -19,6 +22,25 @@ void main() {
       },
     );
     service = AuthService(firebaseAuth: auth, firestore: database);
+  });
+
+  test('administrator sign-out clears the found inventory RAM cache', () async {
+    expect(
+      await service.signInAdmin('staff@uniandes.edu.co', 'password'),
+      isNull,
+    );
+    FoundInventoryRuntime.cache.put(
+      const FoundInventoryItem(
+        id: 'item-1',
+        title: 'Calculator',
+        status: 'available',
+        locationName: 'Campus',
+        foundAt: null,
+      ),
+    );
+    await service.signOut();
+    expect(FoundInventoryRuntime.cache.get('item-1'), isNull);
+    expect(FoundInventoryRuntime.isVerified('staff-test'), isFalse);
   });
 
   test(
