@@ -4,6 +4,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../core/network/connectivity_service.dart';
 import '../data_sources/item_remote_data_source.dart';
 import '../features/analytics/services/report_registration_performance_tracker.dart';
 import '../models/campus_locations.dart';
@@ -20,20 +21,54 @@ class ItemViewModel extends ChangeNotifier {
     FirebaseAuth? firebaseAuth,
     ReportRegistrationPerformanceTracker tracker =
         const ReportRegistrationPerformanceTracker(),
+    ConnectivityService? connectivity,
   }) : _itemRemoteDataSource =
            itemRemoteDataSource ?? itemDao ?? const ItemRemoteDataSource(),
        _locationService = locationService ?? LocationService(),
        _firebaseAuth = firebaseAuth,
-       _tracker = tracker;
+       _tracker = tracker,
+       _connectivity = connectivity ?? DeviceConnectivityService() {
+    _listenConnectivity();
+  }
 
   final ItemRemoteDataSource _itemRemoteDataSource;
   final LocationService _locationService;
   final FirebaseAuth? _firebaseAuth;
   // Emilio's BQ: measures how long registering a report takes.
   final ReportRegistrationPerformanceTracker _tracker;
+  final ConnectivityService _connectivity;
+  StreamSubscription<bool>? _connectivitySub;
+
+  bool _connectionRestoredEvent = false;
+  bool get connectionRestoredEvent => _connectionRestoredEvent;
+
+  void consumeConnectionRestoredEvent() {
+    _connectionRestoredEvent = false;
+  }
+
+  void _listenConnectivity() {
+    try {
+      _connectivitySub = _connectivity.onlineChanges.listen((online) {
+        if (online && isOffline) {
+          _connectionRestoredEvent = true;
+          loadPrioritizedLocations();
+        } else if (!online && !isOffline) {
+          isOffline = true;
+          notifyListeners();
+        }
+      });
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    _connectivitySub?.cancel();
+    super.dispose();
+  }
 
   bool isLoading = false;
   bool isLoadingLocation = false;
+  bool isOffline = false;
   String? errorMessage;
 
   List<CampusLocation> locations = defaultUniandesLocations;
@@ -41,34 +76,61 @@ class ItemViewModel extends ChangeNotifier {
 
   /// Lee los edificios de Firestore y el GPS, ordena los edificios por
   /// cercanía y preselecciona el primero.
-  void loadPrioritizedLocations() {
+  Future<void> loadPrioritizedLocations() async {
     isLoadingLocation = true;
     notifyListeners();
 
-    // Si Firestore falla (sin red, reglas, etc.) se usa la lista de respaldo.
-    _itemRemoteDataSource
-        .getCampusLocations()
-        .catchError((Object _) => defaultUniandesLocations)
-        .then((buildings) {
-          final baseLocations = buildings.isNotEmpty
-              ? buildings
-              : defaultUniandesLocations;
+    final wasOffline = isOffline;
+    final online = await _connectivity.isOnline();
+    if (!online) {
+      isOffline = true;
+      _applyLocations(defaultUniandesLocations);
+      return;
+    }
 
-          _locationService.getCurrentLocation((position) {
-            if (position != null) {
-              locations = _locationService.sortByDistance(
-                userLat: position.latitude,
-                userLng: position.longitude,
-                locations: baseLocations,
-              );
-            } else {
-              locations = baseLocations;
-            }
-            selectedLocation = locations.isNotEmpty ? locations.first : null;
-            isLoadingLocation = false;
-            notifyListeners();
-          });
-        });
+    try {
+      final buildings = await _itemRemoteDataSource
+          .getCampusLocations()
+          .timeout(const Duration(seconds: 10));
+      isOffline = false;
+      if (wasOffline) {
+        _connectionRestoredEvent = true;
+      }
+      _applyLocations(
+        buildings.isNotEmpty ? buildings : defaultUniandesLocations,
+      );
+    } catch (error) {
+      final isNetworkError =
+          error.toString().toLowerCase().contains('network') ||
+          (error is FirebaseException &&
+              const [
+                'unavailable',
+                'deadline-exceeded',
+                'network-request-failed',
+              ].contains(error.code));
+      isOffline = isNetworkError;
+      if (wasOffline && !isOffline) {
+        _connectionRestoredEvent = true;
+      }
+      _applyLocations(defaultUniandesLocations);
+    }
+  }
+
+  void _applyLocations(List<CampusLocation> baseLocations) {
+    _locationService.getCurrentLocation((position) {
+      if (position != null) {
+        locations = _locationService.sortByDistance(
+          userLat: position.latitude,
+          userLng: position.longitude,
+          locations: baseLocations,
+        );
+      } else {
+        locations = baseLocations;
+      }
+      selectedLocation = locations.isNotEmpty ? locations.first : null;
+      isLoadingLocation = false;
+      notifyListeners();
+    });
   }
 
   void selectLocation(CampusLocation? location) {

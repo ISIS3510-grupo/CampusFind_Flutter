@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:campusfind_flutter/core/data/found_item_repository.dart';
 import 'package:campusfind_flutter/core/data/lost_report_repository.dart';
+import 'package:campusfind_flutter/core/network/connectivity_service.dart';
 import 'package:campusfind_flutter/data_sources/item_remote_data_source.dart';
 import 'package:campusfind_flutter/features/analytics/services/report_registration_performance_tracker.dart';
 import 'package:campusfind_flutter/features/reports/presentation/report_item_screen.dart';
@@ -200,6 +201,32 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'shows offline notice when campus locations fail to load',
+    (tester) async {
+      final database = FakeFirestore(
+        errors: {
+          'campusLocations': StateError('network unreachable'),
+        },
+      );
+      final metrics = FakeRegistrationMetricRepository();
+      final model = _model(database, metrics, _Location());
+      addTearDown(model.dispose);
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: model,
+          child: const MaterialApp(home: ReportItemScreen(reportType: 'found')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(model.isOffline, isTrue);
+      expect(
+        find.text('Offline: using local campus locations'),
+        findsOneWidget,
+      );
+    },
+  );
 }
 
 const _building = CampusLocation(
@@ -255,6 +282,7 @@ ItemViewModel _model(
   _Location gps, {
   bool authenticated = true,
   Stopwatch? clock,
+  ConnectivityService? connectivity,
 }) {
   final user = FakeFirebaseUser(uid: 'student-1');
   final auth = FakeFirebaseAuthClient(signInUser: user)
@@ -263,11 +291,24 @@ ItemViewModel _model(
     itemRemoteDataSource: ItemRemoteDataSource(firestore: database),
     firebaseAuth: auth,
     locationService: gps,
+    connectivity: connectivity ?? _FakeConnectivity(),
     tracker: ReportRegistrationPerformanceTracker(
       repository: metrics,
       createStopwatch: () => clock ?? Stopwatch(),
     ),
   );
+}
+
+class _FakeConnectivity implements ConnectivityService {
+  _FakeConnectivity();
+
+  bool online = true;
+
+  @override
+  Future<bool> isOnline() async => online;
+
+  @override
+  Stream<bool> get onlineChanges => const Stream.empty();
 }
 
 class _Location extends LocationService {

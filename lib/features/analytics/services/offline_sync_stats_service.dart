@@ -17,19 +17,20 @@ class OfflineSyncStatsService {
 
   Future<OfflineSyncSummary> summarize(List<OfflineSyncSample> samples) =>
       _summarizer(samples);
-
+  //
   // The closure only captures the samples: plain data that can cross isolates.
   static Future<OfflineSyncSummary> _summarizeInIsolate(
     List<OfflineSyncSample> samples,
-  ) => Isolate.run(() => computeOfflineSyncSummary(samples));
+  ) => Isolate.run(() => computeOfflineSyncSummary(samples));// hilo worker creado -> scondary with his own memmory
 }
 
 // Top-level and free of Flutter and Firebase, so an isolate can run it.
+// heavy math is done here
 OfflineSyncSummary computeOfflineSyncSummary(List<OfflineSyncSample> samples) {
-  if (samples.isEmpty) return OfflineSyncSummary.empty;
+  if (samples.isEmpty) return OfflineSyncSummary.empty; // dependecy free, allows the isolate to execute 
 
   final ordered = [...samples]
-    ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
+    ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt)); //orders all metrics cronologically
   final durations = [
     for (final sample in ordered) sample.durationMs.toDouble(),
   ];
@@ -41,7 +42,7 @@ OfflineSyncSummary computeOfflineSyncSummary(List<OfflineSyncSample> samples) {
     (sum, sample) => sum + sample.reportCount,
   );
   final sorted = [...durations]..sort();
-
+// inmutable object
   return OfflineSyncSummary(
     sampleCount: count,
     averageMs: average,

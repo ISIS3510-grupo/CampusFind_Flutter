@@ -39,17 +39,48 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
   static String _label(String category) =>
       category.isEmpty ? '' : category[0].toUpperCase() + category.substring(1);
 
+  ItemViewModel? _observedViewModel;
+
   @override
   void initState() {
     super.initState(); //se ejecuta una sola vez al crear el widget.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      context.read<ItemViewModel>().loadPrioritizedLocations(); //se utiliza .read porque no se suscribe a escuchar cambios.
+      final vm = context.read<ItemViewModel>();
+      _observedViewModel = vm;
+      vm.loadPrioritizedLocations();
+      vm.addListener(_onViewModelChanged);
     }); //comienza el flujo. Es una función que se llama una vez empieza el flujo.
+  }
+
+  void _onViewModelChanged() {
+    if (!mounted) return;
+    final vm = _observedViewModel;
+    if (vm == null) return;
+    if (vm.connectionRestoredEvent) {
+      vm.consumeConnectionRestoredEvent();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.black,
+          content: Row(
+            children: [
+              Icon(Icons.wifi, color: Colors.greenAccent, size: 20),
+              SizedBox(width: 10),
+              Text(
+                'Connection restored. Campus locations updated.',
+                style: TextStyle(color: Colors.white),
+              ),
+            ],
+          ),
+          duration: Duration(seconds: 3),
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
+    _observedViewModel?.removeListener(_onViewModelChanged);
     _titleController.dispose();
     _descriptionController.dispose();
     _categoryController.dispose();
@@ -139,10 +170,15 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
         ),
       ),
       body: SafeArea(
-        child: Form(
-          key: _formKey,
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+        child: RefreshIndicator(
+          color: Colors.black,
+          backgroundColor: _yellow,
+          onRefresh: () => viewModel.loadPrioritizedLocations(),
+          child: Form(
+            key: _formKey,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
             children: [
               TextFormField(
                 controller: _titleController,
@@ -226,6 +262,32 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                 ),
               ),
               const SizedBox(height: 8),
+              if (viewModel.isOffline)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7F7F7),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: const Color(0xFFE2DEDE)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.cloud_off, size: 16, color: Colors.black87),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Offline: using local campus locations',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: Colors.black87,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               viewModel.isLoadingLocation
                   ? const LinearProgressIndicator(
                       color: Colors.black,
@@ -292,6 +354,7 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                       ),
                     ),
             ],
+          ),
           ),
         ),
       ),
