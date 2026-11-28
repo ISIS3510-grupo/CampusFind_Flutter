@@ -88,7 +88,7 @@ class FakeDashboardRepository implements AdminDashboardRepository {
     return AdminDashboardData(
       newFoundToday: 3,
       pendingClaims: 2,
-      availableItems: 10,
+      matchesToday: 4,
       activity: computeOfficeActivity(
         OfficeActivityInput(
           foundMillis: [DateTime(2026, 11, 23, 9).millisecondsSinceEpoch],

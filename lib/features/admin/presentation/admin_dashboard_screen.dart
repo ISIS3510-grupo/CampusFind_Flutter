@@ -9,8 +9,10 @@ import '../../../views/match_review_card.dart';
 import '../domain/admin_dashboard_data.dart';
 import '../domain/office_activity.dart';
 import '../viewmodel/admin_dashboard_view_model.dart';
-import 'admin_search_records_screen.dart';
-import 'register_found_item_screen.dart';
+import '../../../core/utils/report_age.dart';
+import '../../../core/widgets/storage_image.dart';
+import 'admin_claim_review_screen.dart';
+import 'admin_navigation.dart';
 
 const _yellow = Color(0xFFFEFD05);
 const _border = Color(0xFFE2DEDE);
@@ -132,6 +134,54 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
           ),
         ],
       ),
+      bottomNavigationBar: Builder(
+        builder: (context) => DecoratedBox(
+          decoration: const BoxDecoration(
+            border: Border(top: BorderSide(color: _border)),
+          ),
+          child: BottomNavigationBar(
+            currentIndex: 0,
+            type: BottomNavigationBarType.fixed,
+            backgroundColor: Colors.white,
+            elevation: 0,
+            selectedItemColor: Colors.black,
+            unselectedItemColor: const Color(0xFF9E9E9E),
+            selectedFontSize: 11,
+            unselectedFontSize: 11,
+            onTap: (index) {
+              switch (AdminTab.values[index]) {
+                case AdminTab.dashboard:
+                  _viewModel.load();
+                case AdminTab.search:
+                  _open(
+                    widget.searchBuilder ??
+                        (_) => adminTabScreen(AdminTab.search),
+                  );
+                case AdminTab.register:
+                  _open(
+                    widget.registerBuilder ??
+                        (_) => adminTabScreen(AdminTab.register),
+                  );
+                case AdminTab.claims:
+                  _open((_) => adminTabScreen(AdminTab.claims));
+              }
+            },
+            items: const [
+              BottomNavigationBarItem(
+                icon: Icon(Icons.home_outlined),
+                activeIcon: Icon(Icons.home),
+                label: 'Dashboard',
+              ),
+              BottomNavigationBarItem(
+                icon: Icon(Icons.search),
+                label: 'Search',
+              ),
+              BottomNavigationBarItem(icon: Icon(Icons.add), label: 'Register'),
+              BottomNavigationBarItem(icon: Icon(Icons.check), label: 'Claims'),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -179,14 +229,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: _Metric(
-                value: data?.pendingClaims,
-                label: 'Pending claims',
-              ),
+              child: _Metric(value: data?.matchesToday, label: 'Matches'),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: _Metric(value: data?.availableItems, label: 'In office'),
+              child: _Metric(value: data?.pendingClaims, label: 'Claims'),
             ),
           ],
         ),
@@ -194,31 +241,50 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         const Text('Quick actions', style: _sectionStyle),
         const SizedBox(height: 12),
         _Action(
-          icon: Icons.add,
           label: 'Register found item',
           primary: true,
           onTap: () => _open(
-            widget.registerBuilder ??
-                (context) => const RegisterFoundItemScreen(),
+            widget.registerBuilder ?? (_) => adminTabScreen(AdminTab.register),
           ),
         ),
         const SizedBox(height: 10),
         _Action(
-          icon: Icons.search,
-          label: 'Search records',
+          label: 'Search lost & found records',
           onTap: () => _open(
-            widget.searchBuilder ??
-                (context) => const AdminSearchRecordsScreen(),
+            widget.searchBuilder ?? (_) => adminTabScreen(AdminTab.search),
           ),
-        ),
-        const SizedBox(height: 10),
-        _Action(
-          icon: Icons.bar_chart,
-          label: 'Analytics',
-          onTap: () => _open(_analytics),
         ),
         const SizedBox(height: 26),
-        _OfficeActivityCard(data: data, error: _viewModel.errorMessage),
+        const Text('Pending claims', style: _sectionStyle),
+        const SizedBox(height: 12),
+        if (data == null)
+          Text(
+            _viewModel.errorMessage ?? 'Loading…',
+            style: const TextStyle(fontSize: 13, color: _grey),
+          )
+        else if (data.recentClaims.isEmpty)
+          const Text(
+            'No pending claims.',
+            style: TextStyle(fontSize: 13, color: _grey),
+          )
+        else
+          for (final claim in data.recentClaims)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: _ClaimCard(
+                claim: claim,
+                isOffline: _viewModel.isOffline,
+                onReview: () => _open(
+                  (_) => AdminClaimReviewScreen(reportId: claim.reportId),
+                ),
+              ),
+            ),
+        const SizedBox(height: 18),
+        _OfficeActivityCard(
+          data: data,
+          error: _viewModel.errorMessage,
+          onAnalytics: () => _open(_analytics),
+        ),
       ],
     );
   }
@@ -270,7 +336,11 @@ class _Header extends StatelessWidget {
               IconButton(
                 tooltip: 'Sign out',
                 onPressed: onSignOut,
-                icon: const Icon(Icons.logout, size: 26, color: Colors.black),
+                icon: const Icon(
+                  Icons.arrow_back,
+                  size: 26,
+                  color: Colors.black,
+                ),
               ),
             ],
           ),
@@ -320,26 +390,118 @@ class _Metric extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      height: 86,
-      padding: const EdgeInsets.all(12),
+      height: 80,
       decoration: BoxDecoration(
         color: highlighted ? _yellow : null,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: highlighted ? _yellow : _border),
       ),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
             value?.toString() ?? '–',
-            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w600),
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w500),
           ),
+          const SizedBox(height: 4),
           Text(
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 12),
+            style: const TextStyle(fontSize: 11, color: _grey),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ClaimCard extends StatelessWidget {
+  const _ClaimCard({
+    required this.claim,
+    required this.isOffline,
+    required this.onReview,
+  });
+
+  final PendingClaimSummary claim;
+  final bool isOffline;
+  final VoidCallback onReview;
+
+  @override
+  Widget build(BuildContext context) {
+    const placeholder = ColoredBox(
+      color: Color(0xFFE2DEDE),
+      child: Center(child: Icon(Icons.image, color: _grey)),
+    );
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: _border),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: SizedBox(
+              width: 68,
+              height: 68,
+              child: claim.photoPath == null || claim.photoPath!.isEmpty
+                  ? placeholder
+                  : StorageImage(
+                      path: claim.photoPath,
+                      fit: BoxFit.cover,
+                      placeholder: placeholder,
+                    ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  claim.itemTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${claim.claimantName} · ${reportAge(claim.createdAt)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontSize: 12, color: _grey),
+                ),
+                const SizedBox(height: 8),
+                // Reviewing needs current server data, so it waits for the
+                // connection (same rule as the claim review screen).
+                Material(
+                  color: isOffline ? const Color(0xFFF4F4F4) : _yellow,
+                  borderRadius: BorderRadius.circular(6),
+                  child: InkWell(
+                    onTap: isOffline ? null : onReview,
+                    borderRadius: BorderRadius.circular(6),
+                    child: const Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 4,
+                      ),
+                      child: Text(
+                        'Review',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -349,65 +511,57 @@ class _Metric extends StatelessWidget {
 
 class _Action extends StatelessWidget {
   const _Action({
-    required this.icon,
     required this.label,
     required this.onTap,
     this.primary = false,
   });
 
-  final IconData icon;
   final String label;
   final VoidCallback onTap;
   final bool primary;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: primary ? Colors.black : Colors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: primary ? BorderSide.none : const BorderSide(color: _border),
-      ),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(10),
-        child: SizedBox(
-          height: 52,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Icon(icon, color: primary ? Colors.white : Colors.black),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: primary ? Colors.white : Colors.black,
-                    ),
-                  ),
+    return SizedBox(
+      height: 46,
+      child: primary
+          ? FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Colors.black,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
                 ),
-                Icon(
-                  Icons.chevron_right,
-                  color: primary ? Colors.white : _grey,
+              ),
+              onPressed: onTap,
+              child: Text(label, style: const TextStyle(fontSize: 15)),
+            )
+          : OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                foregroundColor: Colors.black,
+                side: const BorderSide(color: Colors.black, width: 1.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
                 ),
-              ],
+              ),
+              onPressed: onTap,
+              child: Text(label, style: const TextStyle(fontSize: 14)),
             ),
-          ),
-        ),
-      ),
     );
   }
 }
 
 // Sprint 4 BQ: when found items arrive and when students claim them.
 class _OfficeActivityCard extends StatelessWidget {
-  const _OfficeActivityCard({required this.data, required this.error});
+  const _OfficeActivityCard({
+    required this.data,
+    required this.error,
+    required this.onAnalytics,
+  });
 
   final AdminDashboardData? data;
   final String? error;
+  final VoidCallback onAnalytics;
 
   @override
   Widget build(BuildContext context) {
@@ -451,6 +605,16 @@ class _OfficeActivityCard extends StatelessWidget {
             const SizedBox(height: 14),
             _WeekdayBars(activity: activity),
           ],
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(foregroundColor: Colors.black),
+              onPressed: onAnalytics,
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.arrow_forward, size: 16),
+              label: const Text('All analytics'),
+            ),
+          ),
         ],
       ),
     );

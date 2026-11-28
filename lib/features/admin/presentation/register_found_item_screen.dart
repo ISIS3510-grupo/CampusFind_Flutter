@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../viewmodel/register_found_item_view_model.dart';
+import 'admin_navigation.dart';
 
-const _yellow = Color(0xFFFEFD05);
 const _border = Color(0xFFE2DEDE);
 const _grey = Color(0xFF999798);
 
@@ -68,22 +68,93 @@ class _RegisterFoundItemScreenState extends State<RegisterFoundItemScreen> {
     }
   }
 
+  Future<void> _choosePhoto() async {
+    final camera = await showModalBottomSheet<bool>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Take a photo'),
+              onTap: () => Navigator.of(context).pop(true),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Choose from gallery'),
+              onTap: () => Navigator.of(context).pop(false),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (camera == null) return;
+    await (camera ? _viewModel.takePhoto() : _viewModel.pickFromGallery());
+  }
+
+  static String _dateTime(DateTime value) {
+    const months = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    final hour = value.hour % 12 == 0 ? 12 : value.hour % 12;
+    final minute = value.minute.toString().padLeft(2, '0');
+    final period = value.hour < 12 ? 'AM' : 'PM';
+    return '${months[value.month - 1]} ${value.day} · $hour:$minute $period';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
-      appBar: AppBar(
-        backgroundColor: _yellow,
-        foregroundColor: Colors.black,
-        surfaceTintColor: Colors.transparent,
-        title: const Text('Register found item'),
-      ),
+      bottomNavigationBar: const AdminBottomNav(current: AdminTab.register),
       body: SafeArea(
         child: ListenableBuilder(
           listenable: _viewModel,
           builder: (context, _) => ListView(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
             children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Register found item',
+                          style: TextStyle(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Create a traceable inventory record',
+                          style: TextStyle(fontSize: 12, color: _grey),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Back',
+                    icon: const Icon(Icons.arrow_back),
+                    onPressed: () => Navigator.of(context).maybePop(),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
               if (_viewModel.isOffline)
                 const _Banner(
                   icon: Icons.cloud_off,
@@ -99,39 +170,41 @@ class _RegisterFoundItemScreenState extends State<RegisterFoundItemScreen> {
                       'waiting to be sent.',
                 ),
               const Text('Category', style: _labelStyle),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
+              const SizedBox(height: 6),
+              DropdownButtonFormField<String>(
+                key: ValueKey('category-${_viewModel.category}'),
+                initialValue: _viewModel.category.isEmpty
+                    ? null
+                    : _viewModel.category,
+                isExpanded: true,
+                decoration: _decoration('Select category'),
+                items: [
                   for (final category in RegisterFoundItemViewModel.categories)
-                    ChoiceChip(
-                      label: Text(
+                    DropdownMenuItem(
+                      value: category,
+                      child: Text(
                         category[0].toUpperCase() + category.substring(1),
                       ),
-                      selected: _viewModel.category == category,
-                      selectedColor: _yellow,
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: _border),
-                      showCheckmark: false,
-                      onSelected: (_) => _viewModel.selectCategory(category),
                     ),
                 ],
+                onChanged: (value) {
+                  if (value != null) _viewModel.selectCategory(value);
+                },
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               _Field(
                 controller: _title,
-                label: 'Short description',
+                label: 'Description',
                 hint: 'Black USB-C charger',
               ),
-              const SizedBox(height: 16),
-              const Text('Where did you find it?', style: _labelStyle),
-              const SizedBox(height: 8),
+              const SizedBox(height: 14),
+              const Text('Found location', style: _labelStyle),
+              const SizedBox(height: 6),
               DropdownButtonFormField<String>(
-                key: ValueKey(_viewModel.locationName),
+                key: ValueKey('location-${_viewModel.locationName}'),
                 initialValue: _viewModel.locationName,
                 isExpanded: true,
-                decoration: _decoration('Select location'),
+                decoration: _decoration('Library · 3rd floor'),
                 items: [
                   for (final location in _viewModel.locations)
                     DropdownMenuItem(
@@ -144,32 +217,41 @@ class _RegisterFoundItemScreenState extends State<RegisterFoundItemScreen> {
                 ],
                 onChanged: _viewModel.selectLocation,
               ),
-              const SizedBox(height: 16),
-              const Text('Photo (optional)', style: _labelStyle),
-              const SizedBox(height: 8),
+              const SizedBox(height: 14),
+              const Text('Date and time', style: _labelStyle),
+              const SizedBox(height: 6),
+              // The record time is the moment the item is registered (the
+              // rules set createdAt on the server), so it is not editable.
+              InputDecorator(
+                decoration: _decoration(''),
+                child: Text(
+                  _dateTime(DateTime.now()),
+                  style: const TextStyle(fontSize: 15),
+                ),
+              ),
+              const SizedBox(height: 14),
+              const Text('Photo', style: _labelStyle),
+              const SizedBox(height: 6),
               _PhotoBox(
                 path: _viewModel.photoPath,
-                onCamera: _viewModel.takePhoto,
-                onGallery: _viewModel.pickFromGallery,
+                onPick: _choosePhoto,
                 onRemove: _viewModel.removePhoto,
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 14),
               _Field(
                 controller: _private,
                 label: 'Private ownership detail',
                 hint: 'Example: serial / unique mark',
-                maxLines: 2,
-                icon: Icons.lock_outline,
               ),
               const SizedBox(height: 6),
               const Text(
                 'Do not publish private ownership details. Only staff see '
                 'them, to verify the owner when the item is claimed.',
-                style: TextStyle(fontSize: 12, color: _grey),
+                style: TextStyle(fontSize: 11, color: _grey),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 18),
               SizedBox(
-                height: 50,
+                height: 48,
                 child: FilledButton(
                   style: FilledButton.styleFrom(
                     backgroundColor: Colors.black,
@@ -192,22 +274,8 @@ class _RegisterFoundItemScreenState extends State<RegisterFoundItemScreen> {
                           _viewModel.isOffline
                               ? 'Save on this phone'
                               : 'Register item',
+                          style: const TextStyle(fontSize: 16),
                         ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 50,
-                child: OutlinedButton(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.black,
-                    side: const BorderSide(color: _border),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                  ),
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  child: const Text('Cancel'),
                 ),
               ),
             ],
@@ -244,15 +312,11 @@ class _Field extends StatelessWidget {
     required this.controller,
     required this.label,
     required this.hint,
-    this.maxLines = 1,
-    this.icon,
   });
 
   final TextEditingController controller;
   final String label;
   final String hint;
-  final int maxLines;
-  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
@@ -260,12 +324,11 @@ class _Field extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label, style: _labelStyle),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         TextField(
           controller: controller,
-          maxLines: maxLines,
           textCapitalization: TextCapitalization.sentences,
-          decoration: _decoration(hint, icon: icon),
+          decoration: _decoration(hint),
         ),
       ],
     );
@@ -302,88 +365,60 @@ class _Banner extends StatelessWidget {
 class _PhotoBox extends StatelessWidget {
   const _PhotoBox({
     required this.path,
-    required this.onCamera,
-    required this.onGallery,
+    required this.onPick,
     required this.onRemove,
   });
 
   final String? path;
-  final VoidCallback onCamera;
-  final VoidCallback onGallery;
+  final VoidCallback onPick;
   final VoidCallback onRemove;
 
   @override
   Widget build(BuildContext context) {
     final photo = path;
-    return Container(
-      height: 170,
-      decoration: BoxDecoration(
-        color: const Color(0xFFEBE8E8),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: photo == null
-          ? Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                _PhotoButton(
-                  icon: Icons.photo_camera_outlined,
-                  label: 'Camera',
-                  onTap: onCamera,
-                ),
-                const SizedBox(width: 28),
-                _PhotoButton(
-                  icon: Icons.photo_library_outlined,
-                  label: 'Gallery',
-                  onTap: onGallery,
-                ),
-              ],
-            )
-          : Stack(
-              fit: StackFit.expand,
-              children: [
-                Image.file(File(photo), fit: BoxFit.cover, cacheWidth: 800),
-                Positioned(
-                  top: 8,
-                  right: 8,
-                  child: IconButton.filled(
-                    style: IconButton.styleFrom(backgroundColor: Colors.white),
-                    color: Colors.black,
-                    tooltip: 'Remove photo',
-                    icon: const Icon(Icons.close),
-                    onPressed: onRemove,
-                  ),
-                ),
-              ],
-            ),
-    );
-  }
-}
-
-class _PhotoButton extends StatelessWidget {
-  const _PhotoButton({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+    if (photo == null) {
+      return InkWell(
+        onTap: onPick,
+        borderRadius: BorderRadius.circular(10),
+        child: Container(
+          height: 68,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: _border),
+          ),
+          child: const Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.image, color: _grey),
+              SizedBox(width: 12),
+              Text(
+                'Capture or upload photo',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(10),
+      child: SizedBox(
+        height: 170,
+        child: Stack(
+          fit: StackFit.expand,
           children: [
-            Icon(icon, size: 34),
-            const SizedBox(height: 6),
-            Text(label, style: const TextStyle(fontWeight: FontWeight.w600)),
+            Image.file(File(photo), fit: BoxFit.cover, cacheWidth: 800),
+            Positioned(
+              top: 8,
+              right: 8,
+              child: IconButton.filled(
+                style: IconButton.styleFrom(backgroundColor: Colors.white),
+                color: Colors.black,
+                tooltip: 'Remove photo',
+                icon: const Icon(Icons.close),
+                onPressed: onRemove,
+              ),
+            ),
           ],
         ),
       ),

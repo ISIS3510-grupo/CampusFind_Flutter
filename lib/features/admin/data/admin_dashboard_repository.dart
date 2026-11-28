@@ -31,7 +31,7 @@ class FirestoreAdminDashboardRepository implements AdminDashboardRepository {
     final since = Timestamp.fromDate(now.subtract(Duration(days: periodDays)));
     const server = GetOptions(source: Source.server);
 
-    // The five reads are independent, so they run at the same time.
+    // The reads are independent, so they run at the same time.
     final results = await Future.wait<Object>([
       _firestore
           .collection('foundItems')
@@ -44,11 +44,13 @@ class FirestoreAdminDashboardRepository implements AdminDashboardRepository {
       _firestore
           .collection('claims')
           .where('status', isEqualTo: 'pending')
-          .count()
-          .get(source: AggregateSource.server),
+          .get(server),
       _firestore
-          .collection('foundItems')
-          .where('status', isEqualTo: 'available')
+          .collection('matches')
+          .where(
+            'createdAt',
+            isGreaterThanOrEqualTo: Timestamp.fromDate(startOfDay),
+          )
           .count()
           .get(source: AggregateSource.server),
       _firestore
@@ -70,12 +72,60 @@ class FirestoreAdminDashboardRepository implements AdminDashboardRepository {
     // receives the finished grid.
     final activity = await Isolate.run(() => computeOfficeActivity(input));
 
+    final pending = results[1] as QuerySnapshot<Map<String, dynamic>>;
     return AdminDashboardData(
       newFoundToday: (results[0] as AggregateQuerySnapshot).count ?? 0,
-      pendingClaims: (results[1] as AggregateQuerySnapshot).count ?? 0,
-      availableItems: (results[2] as AggregateQuerySnapshot).count ?? 0,
+      matchesToday: (results[2] as AggregateQuerySnapshot).count ?? 0,
+      pendingClaims: pending.size,
+      recentClaims: await _recentClaims(pending.docs),
       activity: activity,
       updatedAt: now,
+    );
+  }
+
+  // The three newest pending claims, with the item title, photo and the name
+  // of the student, read in parallel.
+  Future<List<PendingClaimSummary>> _recentClaims(
+    List<QueryDocumentSnapshot<Map<String, dynamic>>> docs,
+  ) async {
+    DateTime created(QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+        (doc.data()['createdAt'] as Timestamp?)?.toDate() ??
+        DateTime.fromMillisecondsSinceEpoch(0);
+    final newest = [...docs]..sort((a, b) => created(b).compareTo(created(a)));
+    return Future.wait([
+      for (final doc in newest.take(3)) _summary(doc, created(doc)),
+    ]);
+  }
+
+  Future<PendingClaimSummary> _summary(
+    QueryDocumentSnapshot<Map<String, dynamic>> claim,
+    DateTime createdAt,
+  ) async {
+    final data = claim.data();
+    final itemId = (data['foundItemId'] as String?) ?? '';
+    final uid = (data['claimantUid'] as String?) ?? '';
+    Map<String, dynamic>? item;
+    Map<String, dynamic>? user;
+    try {
+      final reads = await Future.wait([
+        _firestore.collection('foundItems').doc(itemId).get(),
+        _firestore.collection('users').doc(uid).get(),
+      ]);
+      item = reads[0].data();
+      user = reads[1].data();
+    } catch (_) {}
+    final name = (user?['displayName'] as String?)?.trim();
+    final email = user?['email'] as String?;
+    return PendingClaimSummary(
+      claimId: claim.id,
+      reportId: (data['reportId'] as String?) ?? '',
+      foundItemId: itemId,
+      itemTitle: (item?['title'] as String?) ?? 'Found item',
+      claimantName: name != null && name.isNotEmpty
+          ? name
+          : (email?.split('@').first ?? 'Student'),
+      createdAt: createdAt,
+      photoPath: item?['photoPath'] as String?,
     );
   }
 
