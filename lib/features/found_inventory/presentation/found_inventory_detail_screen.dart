@@ -67,12 +67,17 @@ class _FoundInventoryDetailScreenState
           .showSnackBar(SnackBar(content: Text(pendingMessage)));
       return;
     }
+    // The item the action ran on; the screen may show another one when the
+    // action finishes.
+    final itemId = widget.itemId;
     try {
-      final changed = await action(widget.itemId);
+      final changed = await action(itemId);
       if (changed) {
         _changed = true;
-        _viewModel.invalidate(widget.itemId);
-        await _viewModel.refresh(widget.itemId);
+        _viewModel.invalidate(itemId);
+        if (mounted && widget.itemId == itemId) {
+          await _viewModel.refresh(itemId);
+        }
       }
     } catch (_) {
       if (mounted) {

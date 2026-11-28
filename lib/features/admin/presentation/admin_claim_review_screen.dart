@@ -89,11 +89,14 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
   }
 
   Future<void> _close() async {
-    final claim = _model.selectedClaim;
-    final reportId = claim?.reportId ?? _reportController.text.trim();
-    final itemId = claim?.foundItemId ?? widget.foundItemId;
-    if (itemId == null) return;
-    final result = await _model.close(reportId: reportId, foundItemId: itemId);
+    // Close the report and item of the delivery that finished (claim or
+    // walk-in), not the current selection or the editable fields.
+    final target = _model.deliveredTarget;
+    if (target == null) return;
+    final result = await _model.close(
+      reportId: target.reportId,
+      foundItemId: target.foundItemId,
+    );
     if (result && mounted) _back();
   }
 
