@@ -236,18 +236,68 @@ void main() {
   });
 
   group('SearchQueryTracker Integration with SearchFoundItemsViewModel', () {
-    test('records search sample when query is executed', () async {
+    test('records search sample once the query stops changing', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => Future.value([]),
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      await viewModel.setSearchQuery('headphones');
+      expect(fakeTracker.trackedQueries, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries.length, 1);
+      expect(fakeTracker.trackedQueries.first['query'], 'headphones');
+      expect(fakeTracker.trackedQueries.first['resultCount'], 0);
+    });
+
+    test('prefixes typed on the way are not recorded', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => Future.value([]),
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      await viewModel.setSearchQuery('l');
+      await viewModel.setSearchQuery('la');
+      await viewModel.setSearchQuery('laptop');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['laptop']);
+    });
+
+    test('a pending search is recorded when the screen closes', () async {
       final fakeTracker = _FakeSearchQueryTracker();
       final viewModel = SearchFoundItemsViewModel(
         filterWorker: (params) => Future.value([]),
         tracker: fakeTracker,
       );
 
-      await viewModel.setSearchQuery('headphones');
+      await viewModel.setSearchQuery('wallet');
+      viewModel.dispose();
 
-      expect(fakeTracker.trackedQueries.length, 1);
-      expect(fakeTracker.trackedQueries.first['query'], 'headphones');
-      expect(fakeTracker.trackedQueries.first['resultCount'], 0);
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
+    });
+
+    test('clearing the query cancels the pending search', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => Future.value([]),
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      await viewModel.setSearchQuery('umbrella');
+      await viewModel.setSearchQuery('');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries, isEmpty);
     });
   });
 

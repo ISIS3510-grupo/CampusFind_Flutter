@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -30,9 +31,17 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
     FoundItemRepository? repository,
     ItemsFilterWorker? filterWorker,
     SearchQueryTracker? tracker,
+    this.trackDelay = const Duration(milliseconds: 1500),
   }) : _repository = repository ?? const FoundItemRepository(),
        _filterWorker = filterWorker ?? _filterInIsolate,
        _tracker = tracker;
+
+  // A search is recorded for the zero-result BQ only after the query stays the
+  // same for this long, so the prefixes typed on the way ("l", "la", "lap")
+  // are not counted as searches without results.
+  final Duration trackDelay;
+  Timer? _trackTimer;
+  void Function()? _pendingTrack;
 
   final FoundItemRepository _repository;
   final ItemsFilterWorker _filterWorker;
@@ -139,13 +148,7 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
     _filteredItems = results;
     notifyListeners();
 
-    if (_searchQuery.isNotEmpty) {
-      _tracker?.trackSearch(
-        query: _searchQuery,
-        category: _selectedCategory,
-        resultCount: results.length,
-      );
-    }
+    _scheduleTrack(results.length);
   }
 
   String _capitalize(String text) {
@@ -156,7 +159,32 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // A search the user typed right before leaving still counts.
+    _flushTrack();
     super.dispose();
+  }
+
+  void _scheduleTrack(int resultCount) {
+    _trackTimer?.cancel();
+    _pendingTrack = null;
+    final tracker = _tracker;
+    if (tracker == null || _searchQuery.isEmpty) return;
+    final query = _searchQuery;
+    final category = _selectedCategory;
+    _pendingTrack = () => tracker.trackSearch(
+      query: query,
+      category: category,
+      resultCount: resultCount,
+    );
+    _trackTimer = Timer(trackDelay, _flushTrack);
+  }
+
+  void _flushTrack() {
+    _trackTimer?.cancel();
+    _trackTimer = null;
+    final track = _pendingTrack;
+    _pendingTrack = null;
+    track?.call();
   }
 }
 
