@@ -40,11 +40,16 @@ void main() {
           authService: FakeAuthService(),
           featureUsageTracker: tracker,
           foundItemScreenBuilder: (_) => const Text('Found item form'),
+          searchScreenBuilder: (_) => const Text('Search screen'),
         ),
       ),
     );
 
     await tester.tap(find.text('Search found items'));
+    await tester.pumpAndSettle();
+    expect(find.text('Search screen'), findsOneWidget);
+    tester.state<NavigatorState>(find.byType(Navigator)).pop();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('I found an item'));
     await tester.pumpAndSettle();
 
@@ -54,9 +59,9 @@ void main() {
       AppFeature.searchFoundItems,
       AppFeature.reportFoundItem,
     ]);
-    // Opening a screen has a response time; the search card has nothing to wait for.
+    // Both actions open a screen, so both have a response time.
     expect(tracker.responseTimes[AppFeature.reportFoundItem], isNotNull);
-    expect(tracker.responseTimes[AppFeature.searchFoundItems], isNull);
+    expect(tracker.responseTimes[AppFeature.searchFoundItems], isNotNull);
   });
 
   testWidgets('a submitted lost report is recorded once', (tester) async {

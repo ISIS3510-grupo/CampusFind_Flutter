@@ -33,6 +33,7 @@ class HomeScreen extends StatefulWidget {
     this.dropOffBuilder,
     this.featureUsageTracker = const FirestoreFeatureUsageTracker(),
     this.foundItemScreenBuilder = _defaultFoundItemScreen,
+    this.searchScreenBuilder = _defaultSearchScreen,
   });
 
   final AuthService authService;
@@ -48,6 +49,10 @@ class HomeScreen extends StatefulWidget {
 
   // Screen opened by "I found an item"; tests replace it to avoid Firebase.
   final WidgetBuilder foundItemScreenBuilder;
+  final WidgetBuilder searchScreenBuilder;
+
+  static Widget _defaultSearchScreen(BuildContext context) =>
+      const SearchFoundItemsScreen();
 
   static Widget _defaultFoundItemScreen(BuildContext context) =>
       const ReportItemScreen(reportType: 'found');
@@ -297,8 +302,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         onTap: () => _openReportScreen(
                           AppFeature.searchFoundItems,
                           MaterialPageRoute<void>(
-                            builder: (context) =>
-                                const SearchFoundItemsScreen(),
+                            builder: widget.searchScreenBuilder,
                           ),
                         ),
                       ),
@@ -414,7 +418,7 @@ class _HomeScreenState extends State<HomeScreen> {
                   _openReportScreen(
                     AppFeature.searchFoundItems,
                     MaterialPageRoute<void>(
-                      builder: (context) => const SearchFoundItemsScreen(),
+                      builder: widget.searchScreenBuilder,
                     ),
                   );
                 }

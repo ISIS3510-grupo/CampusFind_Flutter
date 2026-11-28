@@ -17,6 +17,7 @@ class AnalyticsDashboardScreen extends StatefulWidget {
     this.additionalPanels = const [],
     this.authService = const AuthService(),
     this.loginBuilder,
+    this.signOutOnBack = true,
   });
 
   final ReportBottleneckViewModel? reportBottleneckViewModel;
@@ -24,6 +25,9 @@ class AnalyticsDashboardScreen extends StatefulWidget {
   final List<Widget> additionalPanels;
   final AuthService authService;
   final WidgetBuilder? loginBuilder;
+
+  // False when it is opened from the admin dashboard (A01): back only returns.
+  final bool signOutOnBack;
 
   @override
   State<AnalyticsDashboardScreen> createState() =>
@@ -67,7 +71,11 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Back',
-          onPressed: _signingOut ? null : _returnToLogin,
+          onPressed: _signingOut
+              ? null
+              : widget.signOutOnBack
+              ? _returnToLogin
+              : () => Navigator.of(context).maybePop(),
         ),
         title: const Text('Analytics'),
         backgroundColor: Colors.white,
