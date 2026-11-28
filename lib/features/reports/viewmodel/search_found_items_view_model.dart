@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/data/found_item_repository.dart';
 import '../../../core/models/found_item.dart';
+import '../../analytics/data/search_effectiveness_repository_impl.dart';
 import '../../analytics/services/search_query_tracker.dart';
 
 /// Parameters for filtering found items in a worker isolate.
@@ -32,7 +33,11 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
     SearchQueryTracker? tracker,
   }) : _repository = repository ?? const FoundItemRepository(),
        _filterWorker = filterWorker ?? _filterInIsolate,
-       _tracker = tracker;
+       _tracker =
+           tracker ??
+           const DefaultSearchQueryTracker(
+             repository: SearchEffectivenessRepositoryImpl(),
+           );
 
   final FoundItemRepository _repository;
   final ItemsFilterWorker _filterWorker;
