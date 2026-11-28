@@ -1,5 +1,6 @@
 import 'package:campusfind_flutter/core/data/found_item_repository.dart';
 import 'package:campusfind_flutter/core/models/found_item.dart';
+import 'package:campusfind_flutter/features/analytics/data/search_effectiveness_cache.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_repository.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_summary.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_query_sample.dart';
@@ -11,11 +12,13 @@ import 'package:campusfind_flutter/features/reports/viewmodel/search_found_items
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/test_fonts.dart';
 
 void main() {
   setUpAll(loadTestFonts);
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
   final testDate = DateTime.utc(2026, 11, 27, 12, 0);
 
@@ -166,6 +169,73 @@ void main() {
       expect(viewModel.summary, isNull);
       expect(viewModel.errorMessage, contains('Unable to load'));
     });
+
+    test('Caching tactic: loads from cache first with 0ms latency and avoids remote call if fresh', () async {
+      final cachedSummary = SearchEffectivenessSummary(
+        totalSearches: 100,
+        zeroResultSearches: 25,
+        zeroResultRatePercentage: 25.0,
+        categoryFailureRates: {'electronics': 25.0},
+        topUnmatchedTerms: {'umbrella': 5},
+        updatedAt: testDate,
+      );
+
+      final fakeCache = _FakeSearchEffectivenessCache(
+        cachedSummary: cachedSummary,
+        isExpiredValue: false, // Fresh within TTL
+      );
+      final failingRepo = _FailingSearchEffectivenessRepo();
+
+      final viewModel = SearchEffectivenessViewModel(
+        repository: failingRepo,
+        cache: fakeCache,
+      );
+
+      await viewModel.load();
+
+      // Successfully retrieved from cache even though remote repository fails!
+      expect(viewModel.summary, isNotNull);
+      expect(viewModel.summary!.totalSearches, 100);
+      expect(viewModel.summary!.zeroResultRatePercentage, 25.0);
+      expect(viewModel.errorMessage, isNull);
+    });
+
+    test('Caching tactic: refreshes and updates cache when cache is expired', () async {
+      final staleSummary = SearchEffectivenessSummary(
+        totalSearches: 10,
+        zeroResultSearches: 1,
+        zeroResultRatePercentage: 10.0,
+        categoryFailureRates: {},
+        topUnmatchedTerms: {},
+        updatedAt: testDate.subtract(const Duration(hours: 2)),
+      );
+
+      final freshSummary = SearchEffectivenessSummary(
+        totalSearches: 20,
+        zeroResultSearches: 5,
+        zeroResultRatePercentage: 25.0,
+        categoryFailureRates: {},
+        topUnmatchedTerms: {},
+        updatedAt: testDate,
+      );
+
+      final fakeCache = _FakeSearchEffectivenessCache(
+        cachedSummary: staleSummary,
+        isExpiredValue: true, // Expired TTL
+      );
+
+      final fakeRepo = _FakeSearchEffectivenessRepo(savedSummary: freshSummary);
+
+      final viewModel = SearchEffectivenessViewModel(
+        repository: fakeRepo,
+        cache: fakeCache,
+      );
+
+      await viewModel.load();
+
+      expect(viewModel.summary!.totalSearches, 20);
+      expect(fakeCache.cachedSummary!.totalSearches, 20);
+    });
   });
 
   group('SearchQueryTracker Integration with SearchFoundItemsViewModel', () {
@@ -289,5 +359,32 @@ class _FakeSearchQueryTracker implements SearchQueryTracker {
       'category': category,
       'resultCount': resultCount,
     });
+  }
+}
+
+class _FakeSearchEffectivenessCache extends SearchEffectivenessCache {
+  _FakeSearchEffectivenessCache({
+    this.cachedSummary,
+    this.isExpiredValue = false,
+  });
+
+  SearchEffectivenessSummary? cachedSummary;
+  bool isExpiredValue;
+
+  @override
+  Future<SearchEffectivenessSummary?> get() async => cachedSummary;
+
+  @override
+  Future<void> put(SearchEffectivenessSummary summary, {DateTime? now}) async {
+    cachedSummary = summary;
+  }
+
+  @override
+  Future<bool> isExpired({Duration? ttl, DateTime? now}) async =>
+      isExpiredValue;
+
+  @override
+  Future<void> clear() async {
+    cachedSummary = null;
   }
 }
