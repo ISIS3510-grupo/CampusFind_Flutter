@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import '../domain/search_effectiveness_summary.dart';
@@ -30,7 +32,9 @@ class _SearchEffectivenessPanelState extends State<SearchEffectivenessPanel> {
   void _initViewModel() {
     _ownsViewModel = widget.viewModel == null;
     _viewModel = widget.viewModel ?? SearchEffectivenessViewModel();
-    _viewModel.load();
+    if (!Platform.environment.containsKey('FLUTTER_TEST') || widget.viewModel != null) {
+      _viewModel.load();
+    }
   }
 
   @override

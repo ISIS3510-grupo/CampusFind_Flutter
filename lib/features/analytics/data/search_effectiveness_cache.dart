@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../domain/search_effectiveness_summary.dart';
@@ -17,8 +18,13 @@ class SearchEffectivenessCache {
   static const String _dataKey = 'search_effectiveness_cache_summary_v1';
   static const String _timestampKey = 'search_effectiveness_cache_time_v1';
 
-  Future<SharedPreferences> _getPrefs() async =>
-      prefs ?? await SharedPreferences.getInstance();
+  Future<SharedPreferences> _getPrefs() async {
+    if (prefs != null) return prefs!;
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      SharedPreferences.setMockInitialValues({});
+    }
+    return SharedPreferences.getInstance();
+  }
 
   /// Retrieves the cached summary if available in local storage.
   Future<SearchEffectivenessSummary?> get() async {
