@@ -28,39 +28,13 @@ class ClaimReviewCase {
   final String? reportPrivateDetail;
 }
 
-class WalkInEvidence {
-  const WalkInEvidence({
-    required this.reportId,
-    required this.foundItemId,
-    required this.reportTitle,
-    required this.itemTitle,
-    this.reportPrivateDetail,
-    this.foundPrivateDetail,
-  });
-  final String reportId;
-  final String foundItemId;
-  final String reportTitle;
-  final String itemTitle;
-  final String? reportPrivateDetail;
-  final String? foundPrivateDetail;
-}
-
 abstract class AdminClaimReviewRepository {
   Future<List<ClaimReviewCase>> loadClaims({
     String? reportId,
     String? foundItemId,
   });
-  Future<WalkInEvidence> loadWalkInEvidence({
-    required String reportId,
-    required String foundItemId,
-  });
   Future<bool> reviewClaim(ClaimReviewCase claim, {required bool approve});
   Future<bool> deliverClaim(ClaimReviewCase claim);
-  Future<bool> deliverWalkIn({
-    required String reportId,
-    required String foundItemId,
-    required String studentEmail,
-  });
   Future<bool> closeReport({
     required String reportId,
     required String foundItemId,

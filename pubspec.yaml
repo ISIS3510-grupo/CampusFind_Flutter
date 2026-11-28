@@ -51,6 +51,7 @@ dependencies:
   msal_auth: ^3.5.3
   sqflite: ^2.4.6
   path: ^1.9.1
+  firebase_app_check: ^0.4.9
 
 dev_dependencies:
   flutter_test:

@@ -9,6 +9,7 @@ class FoundInventoryItem {
     required this.locationName,
     required this.foundAt,
     this.photoPath,
+    this.category = '',
   });
 
   factory FoundInventoryItem.fromFirestore(
@@ -23,6 +24,7 @@ class FoundInventoryItem {
       locationName: data['locationName'] as String? ?? 'Location unavailable',
       foundAt: timestamp is Timestamp ? timestamp.toDate() : null,
       photoPath: data['photoPath'] as String?,
+      category: data['category'] as String? ?? '',
     );
   }
 
@@ -32,4 +34,5 @@ class FoundInventoryItem {
   final String locationName;
   final DateTime? foundAt;
   final String? photoPath;
+  final String category;
 }

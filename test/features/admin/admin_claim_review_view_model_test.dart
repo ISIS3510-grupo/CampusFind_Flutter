@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:campusfind_flutter/core/network/connectivity_service.dart';
 import 'package:campusfind_flutter/features/admin/domain/claim_review_case.dart';
 import 'package:campusfind_flutter/features/admin/domain/ownership_comparison.dart';
@@ -59,25 +60,12 @@ class _Repository implements AdminClaimReviewRepository {
   ];
   int reviews = 0;
   int deliveries = 0;
-  int walkIns = 0;
 
   @override
   Future<List<ClaimReviewCase>> loadClaims({
     String? reportId,
     String? foundItemId,
   }) async => cases;
-  @override
-  Future<WalkInEvidence> loadWalkInEvidence({
-    required String reportId,
-    required String foundItemId,
-  }) async => const WalkInEvidence(
-    reportId: 'report',
-    foundItemId: 'item',
-    reportTitle: 'Lost calculator',
-    itemTitle: 'Found calculator',
-    reportPrivateDetail: 'Scratch',
-    foundPrivateDetail: 'Scratch',
-  );
   @override
   Future<bool> reviewClaim(
     ClaimReviewCase claim, {
@@ -94,24 +82,64 @@ class _Repository implements AdminClaimReviewRepository {
   }
 
   @override
-  Future<bool> deliverWalkIn({
-    required String reportId,
-    required String foundItemId,
-    required String studentEmail,
-  }) async {
-    walkIns++;
-    return true;
-  }
-
-  @override
   Future<bool> closeReport({
     required String reportId,
     required String foundItemId,
   }) async => true;
 }
 
+class _MissingCallable extends FirebaseFunctionsException {
+  _MissingCallable() : super(code: 'not-found', message: 'Function not found');
+}
+
+class _FailingRepository extends _Repository {
+  @override
+  Future<bool> deliverClaim(ClaimReviewCase claim) async =>
+      throw _MissingCallable();
+}
+
+class _MissingPrivateRepository extends _Repository {
+  @override
+  Future<List<ClaimReviewCase>> loadClaims({
+    String? reportId,
+    String? foundItemId,
+  }) async => [
+    const ClaimReviewCase(
+      claimId: 'claim-1',
+      reportId: 'report',
+      foundItemId: 'item',
+      claimantUid: 'student',
+      status: 'pending',
+      reportTitle: 'Lost calculator',
+      foundItemTitle: 'Found calculator',
+      claimantName: 'Student',
+      claimantEmail: 'student@uniandes.edu.co',
+      ownershipAnswer: 'Scratch near screen',
+      foundPrivateDetail: null,
+      reportPrivateDetail: null,
+    ),
+  ];
+}
+
 void main() {
   tearDown(FoundInventoryRuntime.clear);
+
+  test('delivery shows a short message for callable errors', () async {
+    final model = AdminClaimReviewViewModel(
+      repository: _FailingRepository(),
+      authService: _Auth(),
+      connectivity: _Network(),
+    );
+    addTearDown(model.dispose);
+    await model.load(reportId: 'report');
+    model.setOwnershipChecked(true);
+    model.setIdentityChecked(true);
+    expect(await model.deliver(), false);
+    expect(
+      model.message,
+      'Action could not be completed. Refresh and check current statuses.',
+    );
+  });
 
   test('advisory comparison mirrors shared ownership thresholds', () {
     expect(
@@ -183,41 +211,6 @@ void main() {
   });
 
   test(
-    'walk-in delivery requires evidence for the exact report and item',
-    () async {
-      final repository = _Repository();
-      final model = AdminClaimReviewViewModel(
-        repository: repository,
-        authService: _Auth(),
-        connectivity: _Network(),
-      );
-      addTearDown(model.dispose);
-      await model.load(foundItemId: 'item');
-      await model.loadWalkInEvidence(reportId: 'report', foundItemId: 'item');
-      model.setOwnershipChecked(true);
-      model.setIdentityChecked(true);
-      expect(
-        await model.walkIn(
-          reportId: 'different',
-          foundItemId: 'item',
-          studentEmail: 'student@uniandes.edu.co',
-        ),
-        false,
-      );
-      expect(repository.walkIns, 0);
-      expect(
-        await model.walkIn(
-          reportId: 'report',
-          foundItemId: 'item',
-          studentEmail: 'student@uniandes.edu.co',
-        ),
-        true,
-      );
-      expect(repository.walkIns, 1);
-    },
-  );
-
-  test(
     'offline clears private claims and blocks review and delivery',
     () async {
       final repository = _Repository();
@@ -267,12 +260,27 @@ void main() {
     addTearDown(model.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: AdminClaimReviewScreen(reportId: 'report', viewModel: model),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AdminClaimReviewScreen(
+                    reportId: 'report',
+                    viewModel: model,
+                  ),
+                ),
+              ),
+              child: const Text('Admin home'),
+            ),
+          ),
+        ),
       ),
     );
+    await tester.tap(find.text('Admin home'));
     await tester.pumpAndSettle();
     expect(find.text('Claim review'), findsOneWidget);
-    expect(find.text('Found: Found calculator'), findsOneWidget);
+    expect(find.textContaining('Found: Found calculator'), findsOneWidget);
     expect(find.textContaining('Scratch near screen'), findsWidgets);
     expect(model.canDeliver, false);
     await tester.ensureVisible(
@@ -308,6 +316,39 @@ void main() {
     await tester.tap(find.text('Verify ID & mark as delivered'));
     await tester.pumpAndSettle();
     expect(repository.deliveries, 1);
-    expect(find.text('Finalize and close report'), findsOneWidget);
+    expect(find.text('Delivery recorded'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await tester.pumpAndSettle();
+    expect(find.text('Admin home'), findsOneWidget);
+    expect(find.text('Claim review'), findsNothing);
+  });
+
+  testWidgets('A06 does not call missing private evidence a mismatch', (
+    tester,
+  ) async {
+    final model = AdminClaimReviewViewModel(
+      repository: _MissingPrivateRepository(),
+      authService: _Auth(),
+      connectivity: _Network(),
+    );
+    addTearDown(model.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: AdminClaimReviewScreen(reportId: 'report', viewModel: model),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Cannot compare: private item detail not recorded'),
+      findsOneWidget,
+    );
+    expect(
+      find.textContaining('Private item detail does not match'),
+      findsNothing,
+    );
+    expect(
+      find.textContaining('verified ownership using other evidence'),
+      findsOneWidget,
+    );
   });
 }

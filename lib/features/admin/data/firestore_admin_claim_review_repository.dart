@@ -104,44 +104,16 @@ class FirestoreAdminClaimReviewRepository
     return cases;
   }
 
-  @override
-  Future<WalkInEvidence> loadWalkInEvidence({
-    required String reportId,
-    required String foundItemId,
+  Future<bool> _call(
+    String name,
+    Map<String, dynamic> data, {
+    required String expectedStatus,
   }) async {
-    final values = await Future.wait([
-      _read('lostReports', reportId),
-      _read('foundItems', foundItemId),
-      _read('lostReportPrivate', reportId),
-      _read('foundItemPrivate', foundItemId),
-    ]);
-    final report = values[0];
-    final item = values[1];
-    if (report == null ||
-        item == null ||
-        report['status'] == 'claimed' ||
-        report['status'] == 'closed' ||
-        item['status'] != 'available') {
-      throw StateError('Report or item is no longer available.');
-    }
-    return WalkInEvidence(
-      reportId: reportId,
-      foundItemId: foundItemId,
-      reportTitle: firestoreString(report, 'title') ?? 'Lost report',
-      itemTitle: firestoreString(item, 'title') ?? 'Found item',
-      reportPrivateDetail: firestoreString(
-        values[2],
-        'privateVerificationDetail',
-      ),
-      foundPrivateDetail: firestoreString(values[3], 'privateCharacteristics'),
-    );
-  }
-
-  Future<bool> _call(String name, Map<String, dynamic> data) async {
     final response = await _functions
         .httpsCallable(name)
         .call<Map<Object?, Object?>>(data);
-    return response.data['changed'] == true;
+    return response.data['changed'] == true ||
+        response.data['status'] == expectedStatus;
   }
 
   @override
@@ -152,7 +124,7 @@ class FirestoreAdminClaimReviewRepository
         'foundItemId': claim.foundItemId,
         'decision': approve ? 'approved' : 'rejected',
         'ownershipVerified': approve,
-      });
+      }, expectedStatus: approve ? 'approved' : 'rejected');
 
   @override
   Future<bool> deliverClaim(ClaimReviewCase claim) =>
@@ -162,20 +134,7 @@ class FirestoreAdminClaimReviewRepository
         'foundItemId': claim.foundItemId,
         'ownershipVerified': true,
         'physicalIdVerified': true,
-      });
-
-  @override
-  Future<bool> deliverWalkIn({
-    required String reportId,
-    required String foundItemId,
-    required String studentEmail,
-  }) => _call('adminDeliverWalkIn', {
-    'reportId': reportId,
-    'foundItemId': foundItemId,
-    'studentEmail': studentEmail,
-    'ownershipVerified': true,
-    'physicalIdVerified': true,
-  });
+      }, expectedStatus: 'delivered');
 
   @override
   Future<bool> closeReport({
@@ -184,5 +143,5 @@ class FirestoreAdminClaimReviewRepository
   }) => _call('adminCloseReport', {
     'reportId': reportId,
     'foundItemId': foundItemId,
-  });
+  }, expectedStatus: 'closed');
 }

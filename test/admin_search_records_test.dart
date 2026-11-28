@@ -233,6 +233,23 @@ void main() {
       expect(viewModel.records.length, 3);
     });
 
+    test('staff can search records by the reporter email', () async {
+      final db = makeDatabase();
+      final viewModel = AdminSearchRecordsViewModel(
+        foundItemRepository: FoundItemRepository(firestore: db),
+        lostReportRepository: LostReportRepository(firestore: db),
+        pendingClaimRepository: PendingClaimRepository(firestore: db),
+        loadUserEmails: () async => {'Nicolas': 'n.martinez@uniandes.edu.co'},
+      );
+
+      await viewModel.loadRecords();
+
+      await viewModel.setSearchQuery('n.martinez@uniandes');
+      expect(viewModel.records.length, 1);
+      expect(viewModel.records.first.title, 'Scientific calculator');
+      expect(viewModel.records.first.author, 'n.martinez@uniandes.edu.co');
+    });
+
     test('multithreading: computeFilteredAdminRecords and worker isolate execute properly', () async {
       final db = makeDatabase();
       bool workerExecuted = false;

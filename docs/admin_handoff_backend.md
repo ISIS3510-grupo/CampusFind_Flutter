@@ -1,57 +1,60 @@
-# A06 shared Firebase integration (pending deployment)
+﻿# A06/A09 Firebase handoff status
 
-The shared Firebase source of truth is `ISIS3510-grupo/Proyecto/firebase`. It
-was inspected remotely but is not checked out in this workspace. The local
-handlers in `functions/admin_handoff.js` and exports in `functions/index.js`
-target project `campusfind-26ac2` and region `us-east1`; they have **not** been
-deployed. Copy these handlers and exports into the shared repository's
-`firebase/functions` before deploying. Keep its existing functions and
-analytics jobs intact.
+The latest local `functions/admin_handoff.js` and its tests were copied into a
+separate checkout of `ISIS3510-grupo/Proyecto` at
+`../campusfind_backend_prepare/firebase`. The shared `functions/index.js` now
+exports `adminReviewClaim`, `adminDeliverClaim`, `adminDeliverWalkIn`, and
+`adminCloseReport` in `us-east1` without replacing other functions.
 
-The callable functions are `adminReviewClaim`, `adminDeliverClaim`,
-`adminDeliverWalkIn`, and `adminCloseReport`. They check the verified Uniandes
-token and `users/{uid}.role == admin` on the server. Transactions check fresh
-claim, report, and item states. The client must never write delivery statuses.
+With user approval, those four Node 22 callables and the reviewed Firestore
+rules were selectively deployed to `campusfind-26ac2`. Read-only checks
+confirmed all four function names and the live claim safeguard. The live
+BigQuery `campusfind_analytics.bq_lost_reports` view excludes reports with
+`origin = 'walk_in'`. No code was committed or pushed.
 
-## Required shared rule adjustment
+The deployed A06 and A09 workflows have **not** been exercised against test
+accounts. The user requested skipping further testing for now. Do not claim
+that production delivery succeeds until both flows have been tested with
+controlled accounts and records.
 
-The shared `firestore.rules` currently lets a student create a `claims` record
-for a report they own even when that report is finalized or the found item is
-claimed or donated. Add the following conditions to the existing
-`match /claims/{claimId}` **create** rule, preserving its other checks and
-`allow update, delete: if false`:
+## Contract
 
-```firestore
-&& claimId == request.resource.data.reportId + '_' + request.resource.data.foundItemId
-&& getAfter(/databases/$(database)/documents/lostReports/$(request.resource.data.reportId))
-   .data.status in ['reported', 'found', 'ready_for_pickup']
-&& getAfter(/databases/$(database)/documents/foundItems/$(request.resource.data.foundItemId))
-   .data.status == 'available'
-&& getAfter(/databases/$(database)/documents/foundItems/$(request.resource.data.foundItemId))
-   .data.get('donationStatus', 'none') != 'donated'
-```
+- Every callable checks a verified Uniandes token and the `users/{uid}`
+  administrator profile.
+- `adminDeliverClaim` validates the claim, report, and item in a Firestore
+  transaction, updates lifecycle timestamps and `reportStatusEvents`, resolves
+  competing claims, and is idempotent on retry.
+- `adminDeliverWalkIn` accepts an available item ID and Uniandes email, even
+  when no Firebase Auth student exists for that address. An active, verified
+  student account with a matching profile may link one unambiguous existing
+  report. Otherwise it creates an administrator-owned report marked
+  `origin: walk_in` with `walkInRecipientEmail`, then records
+  `walkInDeliveries/{itemId}`. Staff attest ownership and physical identity;
+  no private-detail answer is needed. This revision was selectively deployed
+  to `campusfind-26ac2` in `us-east1` after approval.
+- Flutter invalidates the A05 item cache after a successful handoff.
 
-Keep `foundItemPrivate` and `claimPrivate` restricted. `walkInDeliveries`
-should remain denied to all client reads and writes by the existing catch-all
-rule; only the Admin SDK writes it. No client claim-update permission is needed.
-Test the adjusted rules in the shared repository's emulator rule tests before
-deployment. Deploying functions without these rule checks can permit late
-pending claims after a delivery.
+## Validation before deployment
 
-## Existing data contract
+- Node 22 backend tests: 30 passed.
+- Targeted Firestore claim rule emulator tests: 5 cases passed.
+- All four exports loaded under Node 22.
+- The full shared rules suite still fails at an existing unrelated
+  `analytics/featureUsage` expectation. The targeted claim rules passed.
+- `npm audit`: 10 existing transitive findings (1 high, 8 moderate, 1 low).
+  No shared dependency was upgraded.
+- The BigQuery view change passed a dry run. The live campus location view
+  reads found items, so walk-in report creation does not affect it.
 
-- `foundItemPrivate/{itemId}.privateCharacteristics` is the private item field.
-- `reportStatusEvents/{reportId}_{toStatus}` contains `reportId`, `ownerUid`,
-  `category`, `fromStatus`, `toStatus`, and server `occurredAt`.
-- Reports move `reported → found → ready_for_pickup → claimed → closed`, with
-  `statusChangedAt` and the corresponding stage timestamp set by the server.
-- Claim status adds `approved`, `rejected`, and `delivered`. `resolvedAt` is
-  server generated. Rejected claims leave report status unchanged.
-- The existing hourly `claimVerifications` analytics job and BigQuery views
-  remain unchanged. A06 displays an advisory comparison based on the same
-  word-overlap thresholds; staff confirmation is still required.
+## App Check
 
-After review, deploy the shared functions and rules together, then use
-Firebase Emulator Suite with test admin and student accounts to verify claim
-creation, rejection, competing claims, duplicate requests, walk-in delivery,
-and status events. No production student data should be used for this test.
+The Flutter Android app activates the debug provider in development and Play
+Integrity in release. The live Flutter Android app has Play Integrity
+configured and one registered debug token. Firestore and Authentication App
+Check enforcement remain off. The admin callables do not enable App Check
+enforcement. App Check warnings and the earlier `NOT_FOUND` callable errors
+were separate issues.
+
+See the separate checkout's `firebase/ADMIN_HANDOFF_RELEASE.md` for the
+controlled A06/A09 verification scenarios. No production student reports were
+used during deployment preparation.
