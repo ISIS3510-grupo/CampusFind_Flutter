@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/data/found_item_repository.dart';
 import '../../../core/models/found_item.dart';
+import '../../analytics/services/search_query_tracker.dart';
 
 /// Parameters for filtering found items in a worker isolate.
 /// Plain data class that crosses isolate boundaries without capturing UI state.
@@ -28,11 +29,14 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
   SearchFoundItemsViewModel({
     FoundItemRepository? repository,
     ItemsFilterWorker? filterWorker,
+    SearchQueryTracker? tracker,
   }) : _repository = repository ?? const FoundItemRepository(),
-       _filterWorker = filterWorker ?? _filterInIsolate;
+       _filterWorker = filterWorker ?? _filterInIsolate,
+       _tracker = tracker;
 
   final FoundItemRepository _repository;
   final ItemsFilterWorker _filterWorker;
+  final SearchQueryTracker? _tracker;
 
   // Hilo worker creado (Worker Isolate) -> secondary thread with its own memory.
   // Multithreading tactic: filtering and search matching run in background isolate
@@ -150,6 +154,14 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
 
     _filteredItems = results;
     notifyListeners();
+
+    if (_searchQuery.isNotEmpty) {
+      _tracker?.trackSearch(
+        query: _searchQuery,
+        category: _selectedCategory,
+        resultCount: results.length,
+      );
+    }
   }
 
   String _capitalize(String text) {

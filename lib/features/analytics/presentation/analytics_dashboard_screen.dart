@@ -5,8 +5,10 @@ import '../../auth/data/auth_service.dart';
 import '../../auth/presentation/login_screen.dart';
 import '../viewmodel/report_bottleneck_view_model.dart';
 import '../viewmodel/report_registration_time_view_model.dart';
+import '../viewmodel/search_effectiveness_view_model.dart';
 import 'report_bottleneck_panel.dart';
 import 'report_registration_time_panel.dart';
+import 'search_effectiveness_panel.dart';
 
 // Staff Access opens this screen after admin validation.
 class AnalyticsDashboardScreen extends StatefulWidget {
@@ -14,6 +16,7 @@ class AnalyticsDashboardScreen extends StatefulWidget {
     super.key,
     this.reportBottleneckViewModel,
     this.reportRegistrationTimeViewModel,
+    this.searchEffectivenessViewModel,
     this.additionalPanels = const [],
     this.authService = const AuthService(),
     this.loginBuilder,
@@ -21,6 +24,7 @@ class AnalyticsDashboardScreen extends StatefulWidget {
 
   final ReportBottleneckViewModel? reportBottleneckViewModel;
   final ReportRegistrationTimeViewModel? reportRegistrationTimeViewModel;
+  final SearchEffectivenessViewModel? searchEffectivenessViewModel;
   final List<Widget> additionalPanels;
   final AuthService authService;
   final WidgetBuilder? loginBuilder;
@@ -102,6 +106,10 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                   const SizedBox(height: 20),
                   ReportRegistrationTimePanel(
                     viewModel: widget.reportRegistrationTimeViewModel,
+                  ),
+                  const SizedBox(height: 20),
+                  SearchEffectivenessPanel(
+                    viewModel: widget.searchEffectivenessViewModel,
                   ),
                   for (final panel in widget.additionalPanels)
                     Padding(
