@@ -1,3 +1,5 @@
+import 'package:cloud_firestore/cloud_firestore.dart';
+
 import 'dart:io';
 import 'dart:isolate';
 
@@ -37,7 +39,9 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
     PendingClaimRepository? pendingClaimRepository,
     AdminRecordsFilterWorker? filterWorker,
     AdminRecordsLocalStorage? localStorage,
-  }) : _foundItemRepository =
+    Future<Map<String, String>> Function()? loadUserEmails,
+  }) : _loadUserEmails = loadUserEmails ?? _firestoreUserEmails,
+       _foundItemRepository =
            foundItemRepository ?? const FoundItemRepository(),
        _lostReportRepository =
            lostReportRepository ?? const LostReportRepository(),
@@ -49,6 +53,17 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
   final FoundItemRepository _foundItemRepository;
   final LostReportRepository _lostReportRepository;
   final PendingClaimRepository _pendingClaimRepository;
+  // uid -> email, so staff can search records by the student's email.
+  final Future<Map<String, String>> Function() _loadUserEmails;
+
+  static Future<Map<String, String>> _firestoreUserEmails() async {
+    final snapshot = await FirebaseFirestore.instance.collection('users').get();
+    return {
+      for (final doc in snapshot.docs)
+        if (doc.data()['email'] case final String email) doc.id: email,
+    };
+  }
+
   final AdminRecordsFilterWorker _filterWorker;
   final AdminRecordsLocalStorage _localStorage;
 
@@ -110,6 +125,11 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
       final foundFuture = _foundItemRepository.getAllFoundItems();
       final lostFuture = _lostReportRepository.getAllLostReports();
       final claimsFuture = _pendingClaimRepository.getPendingClaims();
+      // Optional: without the emails, records still load and show the uid.
+      final emailsFuture = _loadUserEmails().catchError((Object error) {
+        debugPrint('User emails not loaded: $error');
+        return <String, String>{};
+      });
 
       final results = await Future.wait([
         foundFuture,
@@ -118,6 +138,8 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
       ]);
       if (!current()) return;
 
+      final emails = await emailsFuture;
+      if (!current()) return;
       final foundItems = results[0] as List<FoundItem>;
       final lostReports = results[1] as List<LostReport>;
 
@@ -134,9 +156,13 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
       }).toList();
 
       final combined = <AdminRecordItem>[
-        for (final item in foundItems) AdminRecordItem.fromFoundItem(item),
+        for (final item in foundItems)
+          AdminRecordItem.fromFoundItem(item, author: emails[item.reporterUid]),
         for (final report in claimAvailableReports)
-          AdminRecordItem.fromLostReport(report),
+          AdminRecordItem.fromLostReport(
+            report,
+            author: emails[report.ownerUid],
+          ),
       ];
 
       // Sort newest first

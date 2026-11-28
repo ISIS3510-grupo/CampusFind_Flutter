@@ -18,7 +18,8 @@ class AdminRecordItem {
     required this.status,
   });
 
-  factory AdminRecordItem.fromFoundItem(FoundItem item) {
+  // [author] is the reporter's email when it is known, else the uid.
+  factory AdminRecordItem.fromFoundItem(FoundItem item, {String? author}) {
     return AdminRecordItem(
       id: item.id,
       type: AdminRecordType.foundInventory,
@@ -26,14 +27,14 @@ class AdminRecordItem {
       description: item.publicDescription,
       category: item.category,
       locationName: item.locationName,
-      author: item.reporterUid,
+      author: author ?? item.reporterUid,
       photoPath: item.photoPath,
       date: item.createdAt,
       status: item.status,
     );
   }
 
-  factory AdminRecordItem.fromLostReport(LostReport report) {
+  factory AdminRecordItem.fromLostReport(LostReport report, {String? author}) {
     return AdminRecordItem(
       id: report.id,
       type: AdminRecordType.lostReport,
@@ -41,7 +42,7 @@ class AdminRecordItem {
       description: report.description,
       category: report.category,
       locationName: report.locationName,
-      author: report.ownerUid,
+      author: author ?? report.ownerUid,
       photoPath: report.photoPath,
       date: report.reportedAt,
       status: report.status,
