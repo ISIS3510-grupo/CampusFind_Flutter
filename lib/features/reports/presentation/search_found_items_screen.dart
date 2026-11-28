@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/models/found_item.dart';
 import '../../../core/widgets/storage_image.dart';
-import '../../../../views/notification_screen.dart';
+import '../../../views/notification_screen.dart';
 import '../viewmodel/search_found_items_view_model.dart';
 
 class SearchFoundItemsScreen extends StatefulWidget {
@@ -41,20 +41,17 @@ class _SearchFoundItemsScreenState extends State<SearchFoundItemsScreen> {
     super.dispose();
   }
 
+  // Compares calendar days, so an item from 23:00 two days ago is not
+  // labelled "Yesterday".
   String _formatRelativeDate(DateTime date) {
     final now = DateTime.now();
-    final difference = now.difference(date);
-
-    if (difference.inDays == 0 && now.day == date.day) {
-      return 'Today';
-    } else if (difference.inDays <= 1 ||
-        (now.day - date.day == 1 && difference.inHours < 36)) {
-      return 'Yesterday';
-    } else if (difference.inDays < 7) {
-      return '${difference.inDays} days ago';
-    } else {
-      return '${date.day}/${date.month}/${date.year}';
-    }
+    final today = DateTime(now.year, now.month, now.day);
+    final day = DateTime(date.year, date.month, date.day);
+    final days = today.difference(day).inDays;
+    if (days <= 0) return 'Today';
+    if (days == 1) return 'Yesterday';
+    if (days < 7) return '$days days ago';
+    return '${date.day}/${date.month}/${date.year}';
   }
 
   void _showItemDetails(BuildContext context, FoundItem item) {
