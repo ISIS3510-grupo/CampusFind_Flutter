@@ -18,6 +18,7 @@ import '../../analytics/data/firestore_feature_usage_tracker.dart';
 import '../../analytics/domain/app_feature.dart';
 import '../../analytics/domain/feature_usage_tracker.dart';
 import '../../reports/presentation/report_lost_item_screen.dart';
+import '../../reports/presentation/search_found_items_screen.dart';
 import '../../../views/notification_screen.dart';
 import 'widgets/home_action_card.dart';
 
@@ -293,8 +294,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         title: 'Search found items',
                         subtitle: 'Check if something similar has already been registered.',
                         large: true,
-                        onTap: () => widget.featureUsageTracker.track(
+                        onTap: () => _openReportScreen(
                           AppFeature.searchFoundItems,
+                          MaterialPageRoute<void>(
+                            builder: (context) =>
+                                const SearchFoundItemsScreen(),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 16),
@@ -405,6 +410,14 @@ class _HomeScreenState extends State<HomeScreen> {
               currentIndex: 0,
               onTap: (index) {
                 if (index == 0) _viewModel.refresh();
+                if (index == 1) {
+                  _openReportScreen(
+                    AppFeature.searchFoundItems,
+                    MaterialPageRoute<void>(
+                      builder: (context) => const SearchFoundItemsScreen(),
+                    ),
+                  );
+                }
                 // Alerts tab: notifications sent by the backend (Sofia).
                 if (index == 2) {
                   _pushAndRefresh(
