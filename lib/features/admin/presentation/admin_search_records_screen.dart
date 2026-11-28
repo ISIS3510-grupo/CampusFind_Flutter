@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/widgets/storage_image.dart';
+import 'admin_claim_review_screen.dart';
+import '../../found_inventory/presentation/found_inventory_detail_screen.dart';
 import '../domain/admin_record_item.dart';
 import '../viewmodel/admin_search_records_view_model.dart';
 
@@ -10,11 +12,15 @@ class AdminSearchRecordsScreen extends StatefulWidget {
     this.viewModel,
     this.onBack,
     this.onBottomNavTap,
+    this.foundInventoryDetailBuilder,
+    this.claimReviewBuilder,
   });
 
   final AdminSearchRecordsViewModel? viewModel;
   final VoidCallback? onBack;
   final void Function(int index)? onBottomNavTap;
+  final Widget Function(String itemId)? foundInventoryDetailBuilder;
+  final Widget Function(String reportId)? claimReviewBuilder;
 
   @override
   State<AdminSearchRecordsScreen> createState() =>
@@ -57,160 +63,42 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
 
   static String _formatDate(DateTime date) {
     const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[date.month - 1]} ${date.day}';
   }
 
-  void _showRecordDetails(BuildContext context, AdminRecordItem record) {
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) {
-        return DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: 0.6,
-          maxChildSize: 0.85,
-          minChildSize: 0.4,
-          builder: (context, scrollController) {
-            return SingleChildScrollView(
-              controller: scrollController,
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    decoration: BoxDecoration(
-                      color: Colors.grey.shade300,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                Text(
-                  record.title,
-                  style: const TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.black,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  record.type == AdminRecordType.foundInventory
-                      ? 'Found Inventory Record'
-                      : 'Lost Report Record',
-                  style: const TextStyle(fontSize: 13, color: _subtext),
-                ),
-                const SizedBox(height: 16),
-                if (record.photoPath != null && record.photoPath!.isNotEmpty)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: SizedBox(
-                      height: 180,
-                      width: double.infinity,
-                      child: StorageImage(
-                        path: record.photoPath,
-                        placeholder: const Center(
-                          child: CircularProgressIndicator(color: Colors.black),
-                        ),
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                  )
-                else
-                  Container(
-                    height: 120,
-                    decoration: BoxDecoration(
-                      color: _thumbnailBg,
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: const Center(
-                      child: Icon(Icons.image, size: 48, color: Colors.grey),
-                    ),
-                  ),
-                const SizedBox(height: 20),
-                const Text(
-                  'Details',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  record.description.isNotEmpty
-                      ? record.description
-                      : 'No additional description provided.',
-                  style: const TextStyle(fontSize: 14, height: 1.4),
-                ),
-                const SizedBox(height: 16),
-                _detailRow('Location', record.locationName),
-                _detailRow('Category', record.category),
-                _detailRow('Status', record.status),
-                if (record.author.isNotEmpty)
-                  _detailRow('Reported by', record.author),
-                _detailRow('Date', _formatDate(record.date)),
-                const SizedBox(height: 24),
-                SizedBox(
-                  width: double.infinity,
-                  height: 48,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.black,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    onPressed: () => Navigator.of(ctx).pop(),
-                    child: const Text('Close'),
-                  ),
-                ),
-              ],
-            ),
-          );
-          },
-        );
-      },
-    );
-  }
-
-  Widget _detailRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 100,
-            child: Text(
-              label,
-              style: const TextStyle(
-                color: _subtext,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: const TextStyle(
-                color: Colors.black87,
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-          ),
-        ],
+  Future<void> _openRecord(AdminRecordItem record) async {
+    if (record.type == AdminRecordType.foundInventory) {
+      final changed = await Navigator.of(context).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) =>
+              widget.foundInventoryDetailBuilder?.call(record.id) ??
+              FoundInventoryDetailScreen(itemId: record.id),
+        ),
+      );
+      if (changed == true && mounted) await _viewModel.loadRecords();
+      return;
+    }
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) =>
+            widget.claimReviewBuilder?.call(record.id) ??
+            AdminClaimReviewScreen(reportId: record.id),
       ),
     );
+    if (changed == true && mounted) await _viewModel.loadRecords();
   }
 
   @override
@@ -247,10 +135,7 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
                             SizedBox(height: 4),
                             Text(
                               'Find lost reports or found inventory',
-                              style: TextStyle(
-                                fontSize: 14,
-                                color: _subtext,
-                              ),
+                              style: TextStyle(fontSize: 14, color: _subtext),
                             ),
                           ],
                         ),
@@ -331,7 +216,8 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
                       Expanded(
                         child: _tabButton(
                           title: 'Lost Reports',
-                          isSelected: _viewModel.selectedTab ==
+                          isSelected:
+                              _viewModel.selectedTab ==
                               AdminRecordType.lostReport,
                           onTap: () =>
                               _viewModel.selectTab(AdminRecordType.lostReport),
@@ -341,7 +227,8 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
                       Expanded(
                         child: _tabButton(
                           title: 'Found Inventory',
-                          isSelected: _viewModel.selectedTab ==
+                          isSelected:
+                              _viewModel.selectedTab ==
                               AdminRecordType.foundInventory,
                           onTap: () => _viewModel.selectTab(
                             AdminRecordType.foundInventory,
@@ -354,9 +241,7 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
                 const SizedBox(height: 16),
 
                 // Records list or state
-                Expanded(
-                  child: _buildBody(),
-                ),
+                Expanded(child: _buildBody()),
               ],
             );
           },
@@ -384,18 +269,9 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
             activeIcon: Icon(Icons.home),
             label: 'Dashboard',
           ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.search),
-            label: 'Search',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.add),
-            label: 'Register',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(Icons.check),
-            label: 'Claims',
-          ),
+          BottomNavigationBarItem(icon: Icon(Icons.search), label: 'Search'),
+          BottomNavigationBarItem(icon: Icon(Icons.add), label: 'Register'),
+          BottomNavigationBarItem(icon: Icon(Icons.check), label: 'Claims'),
         ],
       ),
     );
@@ -413,9 +289,7 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
         decoration: BoxDecoration(
           color: isSelected ? _yellow : Colors.white,
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isSelected ? Colors.transparent : _border,
-          ),
+          border: Border.all(color: isSelected ? Colors.transparent : _border),
         ),
         alignment: Alignment.center,
         child: Text(
@@ -511,7 +385,7 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
     final subtitle = subtitleParts.join(' · ');
 
     return GestureDetector(
-      onTap: () => _showRecordDetails(context, record),
+      onTap: () => _openRecord(record),
       child: Container(
         padding: const EdgeInsets.all(12),
         decoration: BoxDecoration(
@@ -572,11 +446,19 @@ class _AdminSearchRecordsScreenState extends State<AdminSearchRecordsScreen> {
                     subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 13,
-                      color: _subtext,
-                    ),
+                    style: const TextStyle(fontSize: 13, color: _subtext),
                   ),
+                  if (record.type == AdminRecordType.lostReport) ...[
+                    const SizedBox(height: 5),
+                    const Text(
+                      'Claim Available',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.black,
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

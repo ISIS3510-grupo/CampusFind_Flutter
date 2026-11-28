@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/found_item.dart';
 
@@ -26,8 +27,9 @@ class FoundItemRepository {
     for (final doc in snapshot.docs) {
       try {
         items.add(FoundItem.fromFirestore(doc.id, doc.data()));
-      } catch (_) {
-        // Skip malformed documents so valid items are always displayed
+      } catch (error) {
+        // Skip malformed documents so valid items are always displayed.
+        debugPrint('Skipped found item ${doc.id}: ${error.runtimeType}');
       }
     }
     return items;
@@ -41,7 +43,9 @@ class FoundItemRepository {
     for (final doc in snapshot.docs) {
       try {
         items.add(FoundItem.fromFirestore(doc.id, doc.data()));
-      } catch (_) {}
+      } catch (error) {
+        debugPrint('Skipped found item ${doc.id}: ${error.runtimeType}');
+      }
     }
     return items;
   }

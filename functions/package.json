@@ -6,7 +6,7 @@
   "engines": { "node": "22" },
   "scripts": {
     "test": "node --test test/*.test.js",
-    "check": "node --check index.js && node --check matching_score.js && node --check possible_matching.js"
+    "check": "node --check index.js && node --check matching_score.js && node --check possible_matching.js && node --check admin_handoff.js"
   },
   "dependencies": {
     "firebase-admin": "^14.5.0",

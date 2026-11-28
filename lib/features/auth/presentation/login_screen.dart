@@ -1,18 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../admin/presentation/admin_dashboard_screen.dart';
+
 import '../../analytics/data/firestore_feature_usage_tracker.dart';
 import '../../analytics/domain/app_feature.dart';
 import '../../analytics/domain/feature_usage_tracker.dart';
-import '../../analytics/presentation/analytics_dashboard_screen.dart';
-import '../../analytics/presentation/feature_usage_panel.dart';
-import '../../analytics/presentation/offline_sync_time_panel.dart';
 import '../../home/presentation/home_screen.dart';
 import '../data/auth_service.dart';
 import '../data/biometric_service.dart';
 import '../viewmodel/auth_view_model.dart';
 import '../../../utils/email_validator.dart';
-
-import 'package:campusfind_flutter/views/match_review_card.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({
@@ -138,18 +135,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _openStaffDashboard() {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    final authService = _viewModel.authService;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder:
             widget.staffDashboardBuilder ??
-            (context) => const AnalyticsDashboardScreen(
-              // Jhostin's Type 3 BQ, next to the bottleneck and timing BQs.
-              additionalPanels: [
-                FeatureUsagePanel(),
-                MatchReviewCard(), //BQ Sofia
-                OfflineSyncTimePanel(), // Type 1 BQ: sync time after offline
-              ],
-            ),
+            // A01: admin dashboard (Sprint 4). The BQ panels stay in Analytics.
+            (context) => AdminDashboardScreen(authService: authService),
       ),
     );
   }

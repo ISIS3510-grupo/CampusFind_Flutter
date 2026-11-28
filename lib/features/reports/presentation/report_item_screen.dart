@@ -182,7 +182,10 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
             children: [
               TextFormField(
                 controller: _titleController,
-                decoration: _decoration('Title', hint: 'Name of the item (e.g. Casio calculator)'),
+                decoration: _decoration(
+                  'Title',
+                  hint: 'Name of the item (e.g. Casio calculator)',
+                ),
                 validator: (val) => val == null || val.trim().isEmpty
                     ? 'Please enter a title'
                     : null,
@@ -225,8 +228,9 @@ class _ReportItemScreenState extends State<ReportItemScreen> {
                       _label(cat),
                       style: TextStyle(
                         fontSize: 12,
-                        fontWeight:
-                            isSelected ? FontWeight.w600 : FontWeight.normal,
+                        fontWeight: isSelected
+                            ? FontWeight.w600
+                            : FontWeight.normal,
                         color: Colors.black,
                       ),
                     ),

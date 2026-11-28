@@ -1,5 +1,3 @@
-import 'package:campusfind_flutter/core/data/found_item_repository.dart';
-import 'package:campusfind_flutter/core/models/found_item.dart';
 import 'package:campusfind_flutter/features/analytics/data/search_effectiveness_cache.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_repository.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_summary.dart';
@@ -9,7 +7,6 @@ import 'package:campusfind_flutter/features/analytics/services/search_effectiven
 import 'package:campusfind_flutter/features/analytics/services/search_query_tracker.dart';
 import 'package:campusfind_flutter/features/analytics/viewmodel/search_effectiveness_view_model.dart';
 import 'package:campusfind_flutter/features/reports/viewmodel/search_found_items_view_model.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

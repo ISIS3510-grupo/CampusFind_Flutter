@@ -270,6 +270,24 @@ void main() {
   });
 
   test(
+    'walk-in reports do not enter student report bottleneck metrics',
+    () async {
+      final calculation = _Calculation();
+      final database = FakeFirestore(
+        documents: {
+          'lostReports/student': report(changedAt: old),
+          'lostReports/walkin_item': {'origin': 'walk_in'},
+        },
+      );
+      await ReportBottleneckAggregationService(
+        firestore: database,
+        bottleneckService: calculation,
+      ).refresh(now: now);
+      expect(calculation.reports.map((entry) => entry.id), ['student']);
+    },
+  );
+
+  test(
     'delegates parsed reports and the supplied clock to the injected service',
     () async {
       final calculation = _Calculation();

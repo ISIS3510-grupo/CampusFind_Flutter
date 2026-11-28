@@ -17,6 +17,7 @@ class ReportBottleneckAggregationService {
     final database = firestore ?? FirebaseFirestore.instance;
     final snapshot = await database.collection('lostReports').get();
     final reports = snapshot.docs
+        .where((doc) => doc.data()['origin'] != 'walk_in')
         .map((doc) => LostReport.fromFirestore(doc.id, doc.data()))
         .toList();
     final summary = bottleneckService.calculate(reports, now);

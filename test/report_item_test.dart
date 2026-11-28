@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:campusfind_flutter/core/data/found_item_repository.dart';
 import 'package:campusfind_flutter/core/data/lost_report_repository.dart';
 import 'package:campusfind_flutter/core/network/connectivity_service.dart';
@@ -157,7 +158,10 @@ void main() {
           if (value != null) 'appConfig/general': {'currentSemesterId': value},
         },
       );
-      await _insert(ItemRemoteDataSource(firestore: database), reportType: 'found');
+      await _insert(
+        ItemRemoteDataSource(firestore: database),
+        reportType: 'found',
+      );
       expect(database.documents['foundItems/auto-1']!['semesterId'], '2026-2');
     }
   });
@@ -250,7 +254,10 @@ Future<bool> _report(
   return done.future;
 }
 
-Future<void> _insert(ItemRemoteDataSource dataSource, {required String reportType}) {
+Future<void> _insert(
+  ItemRemoteDataSource dataSource, {
+  required String reportType,
+}) {
   final done = Completer<void>();
   dataSource.insertItem(
     _item(),

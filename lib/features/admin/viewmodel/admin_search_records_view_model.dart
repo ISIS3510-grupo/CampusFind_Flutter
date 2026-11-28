@@ -8,7 +8,10 @@ import '../../../core/data/lost_report_repository.dart';
 import '../../../core/models/found_item.dart';
 import '../../../core/models/lost_report.dart';
 import '../data/admin_records_local_storage.dart';
+import '../data/firestore_user_email_repository.dart';
+import '../data/pending_claim_repository.dart';
 import '../domain/admin_record_item.dart';
+import '../domain/pending_claim_reference.dart';
 
 /// Parameters for filtering admin records across a worker isolate.
 /// Plain immutable data object that safely crosses isolate memory boundaries.
@@ -32,15 +35,27 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
   AdminSearchRecordsViewModel({
     FoundItemRepository? foundItemRepository,
     LostReportRepository? lostReportRepository,
+    PendingClaimRepository? pendingClaimRepository,
     AdminRecordsFilterWorker? filterWorker,
     AdminRecordsLocalStorage? localStorage,
-  }) : _foundItemRepository = foundItemRepository ?? const FoundItemRepository(),
-       _lostReportRepository = lostReportRepository ?? const LostReportRepository(),
+    Future<Map<String, String>> Function()? loadUserEmails,
+  }) : _loadUserEmails =
+           loadUserEmails ?? const FirestoreUserEmailRepository().loadEmails,
+       _foundItemRepository =
+           foundItemRepository ?? const FoundItemRepository(),
+       _lostReportRepository =
+           lostReportRepository ?? const LostReportRepository(),
+       _pendingClaimRepository =
+           pendingClaimRepository ?? const PendingClaimRepository(),
        _filterWorker = filterWorker ?? _filterInIsolate,
        _localStorage = localStorage ?? const AdminRecordsLocalStorage();
 
   final FoundItemRepository _foundItemRepository;
   final LostReportRepository _lostReportRepository;
+  final PendingClaimRepository _pendingClaimRepository;
+  // uid -> email, so staff can search records by the student's email.
+  final Future<Map<String, String>> Function() _loadUserEmails;
+
   final AdminRecordsFilterWorker _filterWorker;
   final AdminRecordsLocalStorage _localStorage;
 
@@ -71,8 +86,14 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
 
+  // Each load gets a generation; an older load that finishes later does not
+  // replace newer records or save them.
+  int _loadGeneration = 0;
+
   Future<void> loadRecords() async {
     if (_disposed) return;
+    final generation = ++_loadGeneration;
+    bool current() => !_disposed && generation == _loadGeneration;
     if (_allRecords.isEmpty) {
       _isLoading = true;
       _errorMessage = null;
@@ -82,40 +103,58 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
     // 1. Local Storage (Cache-first): load immediately from local storage for instant render / offline
     try {
       final cached = await _localStorage.loadRecords();
-      if (cached.isNotEmpty && !_disposed) {
+      if (cached.isNotEmpty && current()) {
         _allRecords = cached;
         _isLoading = false;
         await _applyFilter();
       }
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Admin records cache not loaded: $error');
+    }
 
     // 2. Fetch fresh records from network
     try {
       final foundFuture = _foundItemRepository.getAllFoundItems();
       final lostFuture = _lostReportRepository.getAllLostReports();
+      final claimsFuture = _pendingClaimRepository.getPendingClaims();
+      // Optional: without the emails, records still load and show the uid.
+      final emailsFuture = _loadUserEmails().catchError((Object error) {
+        debugPrint('User emails not loaded: $error');
+        return <String, String>{};
+      });
 
-      final results = await Future.wait([foundFuture, lostFuture]);
-      if (_disposed) return;
+      final results = await Future.wait([
+        foundFuture,
+        lostFuture,
+        claimsFuture,
+      ]);
+      if (!current()) return;
 
+      final emails = await emailsFuture;
+      if (!current()) return;
       final foundItems = results[0] as List<FoundItem>;
       final lostReports = results[1] as List<LostReport>;
 
-      // Business rule: Only show lost reports that have Claim available
-      // (status: 'found' or 'ready_for_pickup', or timestamps indicating located item)
+      final pendingReportIds = (results[2] as List<PendingClaimReference>)
+          .map((claim) => claim.reportId)
+          .toSet();
+      // A claim, rather than a report status or historical timestamp, makes
+      // an unfinished report available for review. One card per report.
       final claimAvailableReports = lostReports.where((r) {
         final status = r.status.trim().toLowerCase();
-        return status == 'found' ||
-            status == 'ready_for_pickup' ||
-            status == 'claim_available' ||
-            r.foundAt != null ||
-            r.readyForPickupAt != null;
+        return pendingReportIds.contains(r.id) &&
+            status != 'claimed' &&
+            status != 'closed';
       }).toList();
 
       final combined = <AdminRecordItem>[
         for (final item in foundItems)
-          AdminRecordItem.fromFoundItem(item),
+          AdminRecordItem.fromFoundItem(item, author: emails[item.reporterUid]),
         for (final report in claimAvailableReports)
-          AdminRecordItem.fromLostReport(report),
+          AdminRecordItem.fromLostReport(
+            report,
+            author: emails[report.ownerUid],
+          ),
       ];
 
       // Sort newest first
@@ -127,14 +166,14 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
       await _localStorage.saveRecords(combined);
       await _applyFilter();
     } catch (error) {
-      if (_disposed) return;
+      if (!current()) return;
       // If we already have cached data in local storage, keep displaying it gracefully
       if (_allRecords.isEmpty) {
         _errorMessage = 'Unable to load records. Please try again.';
       }
       debugPrint('Error loading admin records: $error');
     } finally {
-      if (!_disposed) {
+      if (current()) {
         _isLoading = false;
         notifyListeners();
       }
@@ -144,31 +183,12 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
   Future<void> selectTab(AdminRecordType tab) async {
     if (_selectedTab == tab) return;
     _selectedTab = tab;
-    // Immediate optimistic update for fast UX
-    _filteredRecords = computeFilteredAdminRecords(
-      AdminSearchFilterParams(
-        records: _allRecords,
-        type: _selectedTab,
-        query: _searchQuery,
-      ),
-    );
-    notifyListeners();
-    // Worker isolate execution
+    // _applyFilter does the immediate pass and then the worker pass.
     await _applyFilter();
   }
 
   Future<void> setSearchQuery(String query) async {
     _searchQuery = query.trim().toLowerCase();
-    // Immediate responsive feedback
-    _filteredRecords = computeFilteredAdminRecords(
-      AdminSearchFilterParams(
-        records: _allRecords,
-        type: _selectedTab,
-        query: _searchQuery,
-      ),
-    );
-    notifyListeners();
-    // Worker isolate computation
     await _applyFilter();
   }
 
@@ -202,7 +222,9 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
 // Top-level and free of Flutter and Firebase, so a worker isolate can run it.
 // Multithreading tactic: matches query against title, description, locationName
 // and author (email/user) in a dedicated background thread.
-List<AdminRecordItem> computeFilteredAdminRecords(AdminSearchFilterParams params) {
+List<AdminRecordItem> computeFilteredAdminRecords(
+  AdminSearchFilterParams params,
+) {
   final cleanQuery = params.query.trim().toLowerCase();
 
   return params.records.where((record) {
