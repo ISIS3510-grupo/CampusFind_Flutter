@@ -58,6 +58,9 @@ class NotificationsScreen extends StatelessWidget {
                 docs[index].id,
               );
 
+              // viewedAt means the student opened the match (Sofía's BQ:
+              // review rate). It is not a staff verification, so the copy
+              // says "reviewed" and points to the office for verification.
               final bool isReviewed = notification.viewedAt != null;
               final claimPin = notification.matchId.isNotEmpty
                   ? '#${notification.matchId.toUpperCase()}'
@@ -68,7 +71,9 @@ class NotificationsScreen extends StatelessWidget {
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                   side: BorderSide(
-                    color: isReviewed ? Colors.green.shade300 : const Color(0xFFE2DEDE),
+                    color: isReviewed
+                        ? Colors.green.shade300
+                        : const Color(0xFFE2DEDE),
                     width: isReviewed ? 1.5 : 1.0,
                   ),
                 ),
@@ -81,10 +86,12 @@ class NotificationsScreen extends StatelessWidget {
                   ),
                   title: Text(
                     isReviewed
-                        ? 'Coincidencia verificada'
+                        ? 'Coincidencia revisada'
                         : '¡Posible coincidencia encontrada!',
                     style: TextStyle(
-                      fontWeight: isReviewed ? FontWeight.normal : FontWeight.w600,
+                      fontWeight: isReviewed
+                          ? FontWeight.normal
+                          : FontWeight.w600,
                     ),
                   ),
                   subtitle: Padding(
@@ -102,7 +109,7 @@ class NotificationsScreen extends StatelessWidget {
                         const SizedBox(height: 2),
                         Text(
                           isReviewed
-                              ? 'Listo para reclamar en la oficina de objetos perdidos.'
+                              ? 'Presenta tu PIN en la oficina para verificar que es tuyo.'
                               : 'Toca para revisar y confirmar entrega en la oficina.',
                           style: TextStyle(
                             fontSize: 12,
@@ -131,7 +138,7 @@ class NotificationsScreen extends StatelessWidget {
                         SnackBar(
                           backgroundColor: Colors.black,
                           content: Text(
-                            'Match marcado como revisado. Presenta el PIN $claimPin en la oficina para reclamar tu objeto.',
+                            'Match marcado como revisado. Presenta el PIN $claimPin en la oficina; allí verificarán que el objeto es tuyo.',
                             style: const TextStyle(color: Colors.white),
                           ),
                           duration: const Duration(seconds: 3),

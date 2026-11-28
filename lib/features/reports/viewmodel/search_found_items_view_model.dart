@@ -63,23 +63,24 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
 
   Future<void> loadItems() async {
     if (_disposed) return;
-    if (_allItems.isEmpty) {
-      _isLoading = true;
-      _errorMessage = null;
-      notifyListeners();
-    }
+    // Every attempt clears the previous error, so a successful retry never
+    // keeps showing it.
+    _errorMessage = null;
+    if (_allItems.isEmpty) _isLoading = true;
+    notifyListeners();
 
     try {
       final items = await _repository.getAvailableItems();
       if (_disposed) return;
       _allItems = items;
 
-      final dynamicCategories = items
-          .map((item) => _capitalize(item.category.trim()))
-          .where((cat) => cat.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
+      final dynamicCategories =
+          items
+              .map((item) => _capitalize(item.category.trim()))
+              .where((cat) => cat.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
 
       // Ensure standard default categories from design are present
       final standardCategories = {'Electronics', 'Accessories'};
@@ -105,30 +106,13 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
 
   Future<void> setSearchQuery(String query) async {
     _searchQuery = query.trim().toLowerCase();
-    // Immediate responsive update
-    _filteredItems = computeFilteredFoundItems(
-      SearchFilterParams(
-        items: _allItems,
-        category: _selectedCategory,
-        query: _searchQuery,
-      ),
-    );
-    notifyListeners();
-    // Offload full filtering to worker isolate
+    // _applyFilter does the immediate pass and then the worker pass.
     await _applyFilter();
   }
 
   Future<void> selectCategory(String category) async {
     if (_selectedCategory == category) return;
     _selectedCategory = category;
-    _filteredItems = computeFilteredFoundItems(
-      SearchFilterParams(
-        items: _allItems,
-        category: _selectedCategory,
-        query: _searchQuery,
-      ),
-    );
-    notifyListeners();
     await _applyFilter();
   }
 
@@ -172,10 +156,12 @@ List<FoundItem> computeFilteredFoundItems(SearchFilterParams params) {
   final cleanQuery = params.query.trim().toLowerCase();
 
   return params.items.where((item) {
-    final matchesCategory = cleanCategory == 'all' ||
+    final matchesCategory =
+        cleanCategory == 'all' ||
         item.category.trim().toLowerCase() == cleanCategory;
 
-    final matchesQuery = cleanQuery.isEmpty ||
+    final matchesQuery =
+        cleanQuery.isEmpty ||
         item.title.toLowerCase().contains(cleanQuery) ||
         item.publicDescription.toLowerCase().contains(cleanQuery) ||
         item.locationName.toLowerCase().contains(cleanQuery);

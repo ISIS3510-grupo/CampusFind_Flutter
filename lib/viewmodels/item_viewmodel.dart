@@ -50,7 +50,8 @@ class ItemViewModel extends ChangeNotifier {
     try {
       _connectivitySub = _connectivity.onlineChanges.listen((online) {
         if (online && isOffline) {
-          _connectionRestoredEvent = true;
+          // The "restored" message is emitted by loadPrioritizedLocations
+          // only after the refreshed locations are applied.
           loadPrioritizedLocations();
         } else if (!online && !isOffline) {
           isOffline = true;
@@ -92,15 +93,16 @@ class ItemViewModel extends ChangeNotifier {
       final buildings = await _itemRemoteDataSource
           .getCampusLocations()
           .timeout(const Duration(seconds: 10));
-      isOffline = false;
-      if (wasOffline) {
-        _connectionRestoredEvent = true;
-      }
+      // The connection may have dropped while the read was running (Firestore
+      // can answer from its cache), so the state follows the latest check.
+      isOffline = !await _connectivity.isOnline();
       _applyLocations(
         buildings.isNotEmpty ? buildings : defaultUniandesLocations,
+        restored: wasOffline && !isOffline,
       );
     } catch (error) {
       final isNetworkError =
+          error is TimeoutException ||
           error.toString().toLowerCase().contains('network') ||
           (error is FirebaseException &&
               const [
@@ -109,14 +111,16 @@ class ItemViewModel extends ChangeNotifier {
                 'network-request-failed',
               ].contains(error.code));
       isOffline = isNetworkError;
-      if (wasOffline && !isOffline) {
-        _connectionRestoredEvent = true;
-      }
+      debugPrint('Campus locations not loaded: $error');
+      // A failed refresh keeps the local catalog and does not say "updated".
       _applyLocations(defaultUniandesLocations);
     }
   }
 
-  void _applyLocations(List<CampusLocation> baseLocations) {
+  void _applyLocations(
+    List<CampusLocation> baseLocations, {
+    bool restored = false,
+  }) {
     _locationService.getCurrentLocation((position) {
       if (position != null) {
         locations = _locationService.sortByDistance(
@@ -127,7 +131,21 @@ class ItemViewModel extends ChangeNotifier {
       } else {
         locations = baseLocations;
       }
-      selectedLocation = locations.isNotEmpty ? locations.first : null;
+      // Keep the building the user chose if it is still in the list; the
+      // nearest one is only the default when there is no valid choice.
+      final chosen = selectedLocation;
+      CampusLocation? kept;
+      if (chosen != null) {
+        for (final location in locations) {
+          if (location.id == chosen.id || location.name == chosen.name) {
+            kept = location;
+            break;
+          }
+        }
+      }
+      selectedLocation =
+          kept ?? (locations.isNotEmpty ? locations.first : null);
+      if (restored) _connectionRestoredEvent = true;
       isLoadingLocation = false;
       notifyListeners();
     });

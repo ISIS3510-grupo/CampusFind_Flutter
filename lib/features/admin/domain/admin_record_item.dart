@@ -1,10 +1,7 @@
 import '../../../core/models/found_item.dart';
 import '../../../core/models/lost_report.dart';
 
-enum AdminRecordType {
-  lostReport,
-  foundInventory,
-}
+enum AdminRecordType { lostReport, foundInventory }
 
 /// Unified domain representation for records viewed by administrators in A03.
 class AdminRecordItem {

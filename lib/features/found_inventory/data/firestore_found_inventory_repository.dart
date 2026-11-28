@@ -21,9 +21,13 @@ class FirestoreFoundInventoryRepository implements FoundInventoryRepository {
   @override
   Future<FoundInventoryItem?> getById(String id, {bool refresh = false}) async {
     if (id.trim().isEmpty) return null;
-    if (refresh) invalidate(id);
-    final cached = _cache.get(id);
-    if (cached != null) return cached;
+    // A refresh skips the cache but keeps the entry until the server answers,
+    // so the offline fallback still has it if the read fails.
+    if (!refresh) {
+      final cached = _cache.get(id);
+      if (cached != null) return cached;
+    }
+    final epoch = _cache.epoch;
 
     final watch = Stopwatch()..start();
     final timeline = developer.TimelineTask()
@@ -34,9 +38,13 @@ class FirestoreFoundInventoryRepository implements FoundInventoryRepository {
           .doc(id)
           .get(const GetOptions(source: Source.server));
       final data = snapshot.data();
-      if (data == null) return null;
+      if (data == null) {
+        if (refresh) invalidate(id);
+        return null;
+      }
       final item = FoundInventoryItem.fromFirestore(id, data);
-      _cache.put(item);
+      // Do not cache data read with a session that has since been cleared.
+      if (_cache.epoch == epoch) _cache.put(item);
       return item;
     } finally {
       timeline.finish();

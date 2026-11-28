@@ -30,7 +30,35 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
   bool identityChecked = false;
   bool changed = false;
   bool delivered = false;
+  // Report and item of the delivery that finished (claim or walk-in). The
+  // finalization closes exactly this pair, never the current selection.
+  ({String reportId, String foundItemId})? deliveredTarget;
   int _generation = 0;
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    super.dispose();
+  }
+
+  void _markDelivered(String reportId, String foundItemId) {
+    delivered = true;
+    deliveredTarget = (reportId: reportId, foundItemId: foundItemId);
+  }
+
+  void _syncDeliveredWithSelection() {
+    final claim = selectedClaim;
+    delivered = claim?.status == 'delivered';
+    deliveredTarget = delivered && claim != null
+        ? (reportId: claim.reportId, foundItemId: claim.foundItemId)
+        : null;
+  }
 
   ClaimReviewCase? get selectedClaim {
     for (final claim in claims) {
@@ -59,7 +87,7 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     claims = const [];
     ownershipChecked = false;
     identityChecked = false;
-    notifyListeners();
+    _notify();
     final uid = authService.currentUserId;
     if (uid == null) {
       _deny();
@@ -78,7 +106,7 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
             : FoundInventoryRuntime.cache.get(foundItemId)?.title;
         message = 'Offline: current claims and private details are unavailable. Retry online.';
         isLoading = false;
-        notifyListeners();
+        _notify();
         return;
       }
       final roleError = await authService.verifyAdminRole();
@@ -90,15 +118,17 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
       }
       FoundInventoryRuntime.markVerified(uid);
       accessDenied = false;
-      claims = await repository.loadClaims(
+      // A stale load must not publish its claims.
+      final loaded = await repository.loadClaims(
         reportId: reportId,
         foundItemId: foundItemId,
       );
       if (generation != _generation || authService.currentUserId != uid) return;
+      claims = loaded;
       selectedClaimId = claims.any((claim) => claim.claimId == preferredClaimId)
           ? preferredClaimId
           : (claims.isEmpty ? null : claims.first.claimId);
-      delivered = selectedClaim?.status == 'delivered';
+      _syncDeliveredWithSelection();
       if (claims.isEmpty) {
         message = 'No pending claims are available for review.';
       }
@@ -109,39 +139,42 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
       message =
           'Could not retrieve current claims. Check the connection and retry.';
     }
+    if (generation != _generation) return;
     isLoading = false;
-    notifyListeners();
+    _notify();
   }
 
   void selectClaim(String id) {
-    if (!claims.any((claim) => claim.claimId == id)) return;
+    // The selection cannot change while a review or delivery is running.
+    if (isBusy || !claims.any((claim) => claim.claimId == id)) return;
     selectedClaimId = id;
-    delivered = selectedClaim?.status == 'delivered';
+    _syncDeliveredWithSelection();
     ownershipChecked = false;
     identityChecked = false;
-    notifyListeners();
+    _notify();
   }
 
   void setOwnershipChecked(bool value) {
     ownershipChecked = value;
-    notifyListeners();
+    _notify();
   }
 
   void setIdentityChecked(bool value) {
     identityChecked = value;
-    notifyListeners();
+    _notify();
   }
 
   Future<bool> _online() async {
     try {
       if (await connectivity.isOnline()) return true;
     } catch (_) {}
+    if (_disposed) return false;
     isOffline = true;
     claims = const [];
     message = 'Connection lost. Sensitive actions are disabled until you retry online.';
     ownershipChecked = false;
     identityChecked = false;
-    notifyListeners();
+    _notify();
     return false;
   }
 
@@ -157,7 +190,7 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     return _run(
       () => repository.reviewClaim(claim, approve: approve),
       claim.foundItemId,
-      deliveredNow: false,
+      successMessage: 'Claim review recorded.',
     );
   }
 
@@ -167,7 +200,13 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     return _run(
       () => repository.deliverClaim(claim),
       claim.foundItemId,
-      deliveredNow: true,
+      successMessage: 'Delivery recorded.',
+      onCompleted: () {
+        // Only the claim that was delivered can be finalized.
+        if (selectedClaimId == claim.claimId) {
+          _markDelivered(claim.reportId, claim.foundItemId);
+        }
+      },
     );
   }
 
@@ -180,41 +219,47 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
       () =>
           repository.closeReport(reportId: reportId, foundItemId: foundItemId),
       foundItemId,
-      deliveredNow: true,
+      successMessage: 'Delivery recorded.',
     );
   }
 
   Future<bool> _run(
     Future<bool> Function() operation,
     String itemId, {
-    required bool deliveredNow,
+    required String successMessage,
+    void Function()? onCompleted,
   }) async {
     isBusy = true;
     message = null;
-    notifyListeners();
+    _notify();
     try {
       final result = await operation();
-      if (result) {
-        FoundInventoryRuntime.cache.invalidate(itemId);
-        changed = true;
-      }
-      if (deliveredNow) delivered = true;
-      message = deliveredNow ? 'Delivery recorded.' : 'Claim review recorded.';
+      if (_disposed) return result;
+      if (result) changed = true;
+      onCompleted?.call();
+      message = successMessage;
       return result;
     } on FirebaseFunctionsException catch (error) {
       debugPrint('Admin claim action failed: ${error.code}');
-      message =
-          'Admin action error (${error.code}): '
-          '${error.message ?? 'Check the service and current record status.'}';
+      if (!_disposed) {
+        message =
+            'Admin action error (${error.code}): '
+            '${error.message ?? 'Check the service and current record status.'}';
+      }
       return false;
     } catch (error) {
       debugPrint('Admin claim action failed: ${error.runtimeType}');
-      message =
-          'Action could not be completed. Refresh and check current statuses.';
+      if (!_disposed) {
+        message =
+            'Action could not be completed. Refresh and check current statuses.';
+      }
       return false;
     } finally {
+      // The server may have applied the change even if the answer was lost or
+      // unconfirmed, so the cached item is always evicted (one extra read).
+      FoundInventoryRuntime.cache.invalidate(itemId);
       isBusy = false;
-      notifyListeners();
+      _notify();
     }
   }
 
@@ -224,6 +269,6 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     claims = const [];
     cachedItemTitle = null;
     message = 'Administrator access is required.';
-    notifyListeners();
+    _notify();
   }
 }

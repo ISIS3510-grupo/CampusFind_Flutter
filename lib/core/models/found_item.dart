@@ -1,6 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 
 class FoundItem {
+  static final DateTime unknownCreatedAt = DateTime.fromMillisecondsSinceEpoch(
+    0,
+    isUtc: true,
+  );
+
   const FoundItem({
     required this.id,
     required this.reporterUid,
@@ -19,11 +24,13 @@ class FoundItem {
   });
 
   factory FoundItem.fromFirestore(String id, Map<String, dynamic> data) {
+    // Unknown or malformed dates become the epoch, so they sort last and do
+    // not change on every reload (using "now" made them look new).
     DateTime parseCreatedAt(dynamic val) {
       if (val is Timestamp) return val.toDate();
       if (val is DateTime) return val;
-      if (val is String) return DateTime.tryParse(val) ?? DateTime.now();
-      return DateTime.now();
+      if (val is String) return DateTime.tryParse(val) ?? unknownCreatedAt;
+      return unknownCreatedAt;
     }
 
     return FoundItem(

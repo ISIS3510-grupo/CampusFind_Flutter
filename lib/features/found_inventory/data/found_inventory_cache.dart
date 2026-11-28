@@ -19,6 +19,11 @@ class FoundInventoryCache {
   final DateTime Function() _now;
   final LinkedHashMap<String, _Entry> _entries = LinkedHashMap();
 
+  // Changes on every clear() (sign-out or another admin). A request that
+  // started before a clear must not store its result afterwards.
+  int _epoch = 0;
+  int get epoch => _epoch;
+
   int get length {
     _removeExpired();
     return _entries.length;
@@ -68,6 +73,7 @@ class FoundInventoryCache {
   }
 
   void clear() {
+    _epoch++;
     _entries.clear();
     debugPrint('CACHE INVALIDATION');
   }
