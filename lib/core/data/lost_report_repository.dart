@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/lost_report.dart';
 
@@ -42,5 +43,20 @@ class LostReportRepository {
         .toList();
     reports.sort((a, b) => b.reportedAt.compareTo(a.reportedAt));
     return reports.isEmpty ? null : reports.first;
+  }
+
+  Future<List<LostReport>> getAllLostReports() async {
+    final snapshot = await (firestore ?? FirebaseFirestore.instance)
+        .collection('lostReports')
+        .get();
+    final list = <LostReport>[];
+    for (final doc in snapshot.docs) {
+      try {
+        list.add(LostReport.fromFirestore(doc.id, doc.data()));
+      } catch (error) {
+        debugPrint('Skipped lost report ${doc.id}: ${error.runtimeType}');
+      }
+    }
+    return list;
   }
 }

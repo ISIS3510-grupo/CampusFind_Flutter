@@ -49,6 +49,8 @@ dependencies:
   path_provider: ^2.1.6
   cloud_functions: ^6.5.0
   msal_auth: ^3.5.3
+  sqflite: ^2.4.6
+  path: ^1.9.1
 
 dev_dependencies:
   flutter_test:

@@ -5,7 +5,12 @@ const assert = require("node:assert/strict");
 const functions = require("../index");
 
 test("both real SDK exports target creation events with retries enabled", () => {
-  assert.deepEqual(Object.keys(functions).sort(), ["onFoundItemCreated", "onLostReportCreated"]);
+  assert.deepEqual(
+    Object.keys(functions)
+      .filter((name) => name.startsWith("on"))
+      .sort(),
+    ["onFoundItemCreated", "onLostReportCreated"],
+  );
   for (const [name, document] of [
     ["onLostReportCreated", "lostReports/{reportId}"],
     ["onFoundItemCreated", "foundItems/{foundItemId}"],

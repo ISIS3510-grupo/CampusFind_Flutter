@@ -1,6 +1,11 @@
 import 'package:cloud_firestore/cloud_firestore.dart' show Timestamp;
 
 class FoundItem {
+  static final DateTime unknownCreatedAt = DateTime.fromMillisecondsSinceEpoch(
+    0,
+    isUtc: true,
+  );
+
   const FoundItem({
     required this.id,
     required this.reporterUid,
@@ -19,21 +24,31 @@ class FoundItem {
   });
 
   factory FoundItem.fromFirestore(String id, Map<String, dynamic> data) {
+    // Unknown or malformed dates become the epoch, so they sort last and do
+    // not change on every reload (using "now" made them look new).
+    DateTime parseCreatedAt(dynamic val) {
+      if (val is Timestamp) return val.toDate();
+      if (val is DateTime) return val;
+      if (val is String) return DateTime.tryParse(val) ?? unknownCreatedAt;
+      return unknownCreatedAt;
+    }
+
     return FoundItem(
       id: id,
-      reporterUid: data['reporterUid'] as String,
-      category: data['category'] as String,
-      title: data['title'] as String,
-      publicDescription: data['publicDescription'] as String,
-      status: data['status'] as String,
-      locationName: data['locationName'] as String,
+      reporterUid: (data['reporterUid'] ?? '') as String,
+      category: (data['category'] ?? 'others') as String,
+      title: (data['title'] ?? 'Found Item') as String,
+      publicDescription:
+          (data['publicDescription'] ?? data['description'] ?? '') as String,
+      status: (data['status'] ?? 'available') as String,
+      locationName: (data['locationName'] ?? 'Campus') as String,
       latitude: (data['latitude'] as num?)?.toDouble(),
       longitude: (data['longitude'] as num?)?.toDouble(),
       photoPath: data['photoPath'] as String?,
-      semesterId: data['semesterId'] as String,
-      donationEligible: data['donationEligible'] as bool,
-      donationStatus: data['donationStatus'] as String,
-      createdAt: (data['createdAt'] as Timestamp).toDate(),
+      semesterId: (data['semesterId'] ?? '2026-2') as String,
+      donationEligible: (data['donationEligible'] ?? false) as bool,
+      donationStatus: (data['donationStatus'] ?? 'none') as String,
+      createdAt: parseCreatedAt(data['createdAt']),
     );
   }
 
