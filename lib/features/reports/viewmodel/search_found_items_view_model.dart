@@ -140,6 +140,10 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
     // Synchronous immediate assignment so UI and unit tests have results instantly
     _filteredItems = computeFilteredFoundItems(params);
     notifyListeners();
+    // The immediate pass already has the final count (the worker runs the same
+    // function), so the search is scheduled before the await: a newer query
+    // replaces it and closing the screen while the worker runs still records it.
+    _scheduleTrack(_filteredItems.length);
 
     // Multithreading execution via Worker Isolate
     final results = await _filterWorker(params);
@@ -147,8 +151,6 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
 
     _filteredItems = results;
     notifyListeners();
-
-    _scheduleTrack(results.length);
   }
 
   String _capitalize(String text) {

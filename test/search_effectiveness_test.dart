@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:campusfind_flutter/core/models/found_item.dart';
 import 'package:campusfind_flutter/features/analytics/data/search_effectiveness_cache.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_repository.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_summary.dart';
@@ -280,6 +283,45 @@ void main() {
 
       await viewModel.setSearchQuery('wallet');
       viewModel.dispose();
+
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
+    });
+
+    test('closing the screen while the worker runs records the search', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final worker = Completer<List<FoundItem>>();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => worker.future,
+        tracker: fakeTracker,
+      );
+
+      unawaited(viewModel.setSearchQuery('wallet'));
+      viewModel.dispose();
+      worker.complete([]);
+
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
+    });
+
+    test('a newer query replaces the one still in the worker', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final workers = <Completer<List<FoundItem>>>[];
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) {
+          final c = Completer<List<FoundItem>>();
+          workers.add(c);
+          return c.future;
+        },
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      unawaited(viewModel.setSearchQuery('wal'));
+      unawaited(viewModel.setSearchQuery('wallet'));
+      for (final c in workers) {
+        c.complete([]);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 40));
 
       expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
     });
