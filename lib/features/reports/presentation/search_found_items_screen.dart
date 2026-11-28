@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../../../core/models/found_item.dart';
 import '../../../core/widgets/storage_image.dart';
 import '../../../views/notification_screen.dart';
+import '../../analytics/data/search_effectiveness_repository_impl.dart';
+import '../../analytics/services/search_query_tracker.dart';
 import '../viewmodel/search_found_items_view_model.dart';
 
 class SearchFoundItemsScreen extends StatefulWidget {
@@ -28,7 +30,13 @@ class _SearchFoundItemsScreenState extends State<SearchFoundItemsScreen> {
   void initState() {
     super.initState();
     _ownsViewModel = widget.viewModel == null;
-    _viewModel = widget.viewModel ?? SearchFoundItemsViewModel();
+    _viewModel =
+        widget.viewModel ??
+        SearchFoundItemsViewModel(
+          tracker: const DefaultSearchQueryTracker(
+            repository: SearchEffectivenessRepositoryImpl(),
+          ),
+        );
     if (_viewModel.items.isEmpty) {
       _viewModel.loadItems();
     }

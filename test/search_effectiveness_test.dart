@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:campusfind_flutter/core/models/found_item.dart';
 import 'package:campusfind_flutter/features/analytics/data/search_effectiveness_cache.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_repository.dart';
 import 'package:campusfind_flutter/features/analytics/domain/search_effectiveness_summary.dart';
@@ -236,18 +239,107 @@ void main() {
   });
 
   group('SearchQueryTracker Integration with SearchFoundItemsViewModel', () {
-    test('records search sample when query is executed', () async {
+    test('records search sample once the query stops changing', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => Future.value([]),
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      await viewModel.setSearchQuery('headphones');
+      expect(fakeTracker.trackedQueries, isEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries.length, 1);
+      expect(fakeTracker.trackedQueries.first['query'], 'headphones');
+      expect(fakeTracker.trackedQueries.first['resultCount'], 0);
+    });
+
+    test('prefixes typed on the way are not recorded', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => Future.value([]),
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      await viewModel.setSearchQuery('l');
+      await viewModel.setSearchQuery('la');
+      await viewModel.setSearchQuery('laptop');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['laptop']);
+    });
+
+    test('a pending search is recorded when the screen closes', () async {
       final fakeTracker = _FakeSearchQueryTracker();
       final viewModel = SearchFoundItemsViewModel(
         filterWorker: (params) => Future.value([]),
         tracker: fakeTracker,
       );
 
-      await viewModel.setSearchQuery('headphones');
+      await viewModel.setSearchQuery('wallet');
+      viewModel.dispose();
 
-      expect(fakeTracker.trackedQueries.length, 1);
-      expect(fakeTracker.trackedQueries.first['query'], 'headphones');
-      expect(fakeTracker.trackedQueries.first['resultCount'], 0);
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
+    });
+
+    test('closing the screen while the worker runs records the search', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final worker = Completer<List<FoundItem>>();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => worker.future,
+        tracker: fakeTracker,
+      );
+
+      unawaited(viewModel.setSearchQuery('wallet'));
+      viewModel.dispose();
+      worker.complete([]);
+
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
+    });
+
+    test('a newer query replaces the one still in the worker', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final workers = <Completer<List<FoundItem>>>[];
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) {
+          final c = Completer<List<FoundItem>>();
+          workers.add(c);
+          return c.future;
+        },
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      unawaited(viewModel.setSearchQuery('wal'));
+      unawaited(viewModel.setSearchQuery('wallet'));
+      for (final c in workers) {
+        c.complete([]);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries.map((q) => q['query']), ['wallet']);
+    });
+
+    test('clearing the query cancels the pending search', () async {
+      final fakeTracker = _FakeSearchQueryTracker();
+      final viewModel = SearchFoundItemsViewModel(
+        filterWorker: (params) => Future.value([]),
+        tracker: fakeTracker,
+        trackDelay: const Duration(milliseconds: 20),
+      );
+      addTearDown(viewModel.dispose);
+
+      await viewModel.setSearchQuery('umbrella');
+      await viewModel.setSearchQuery('');
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+
+      expect(fakeTracker.trackedQueries, isEmpty);
     });
   });
 
