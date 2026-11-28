@@ -6,11 +6,7 @@ import '../../../../views/notification_screen.dart';
 import '../viewmodel/search_found_items_view_model.dart';
 
 class SearchFoundItemsScreen extends StatefulWidget {
-  const SearchFoundItemsScreen({
-    super.key,
-    this.viewModel,
-    this.onBack,
-  });
+  const SearchFoundItemsScreen({super.key, this.viewModel, this.onBack});
 
   final SearchFoundItemsViewModel? viewModel;
   final VoidCallback? onBack;
@@ -51,7 +47,8 @@ class _SearchFoundItemsScreenState extends State<SearchFoundItemsScreen> {
 
     if (difference.inDays == 0 && now.day == date.day) {
       return 'Today';
-    } else if (difference.inDays <= 1 || (now.day - date.day == 1 && difference.inHours < 36)) {
+    } else if (difference.inDays <= 1 ||
+        (now.day - date.day == 1 && difference.inHours < 36)) {
       return 'Yesterday';
     } else if (difference.inDays < 7) {
       return '${difference.inDays} days ago';
@@ -121,7 +118,11 @@ class _SearchFoundItemsScreenState extends State<SearchFoundItemsScreen> {
               const SizedBox(height: 6),
               Row(
                 children: [
-                  const Icon(Icons.location_on_outlined, size: 16, color: Colors.grey),
+                  const Icon(
+                    Icons.location_on_outlined,
+                    size: 16,
+                    color: Colors.grey,
+                  ),
                   const SizedBox(width: 4),
                   Text(
                     item.locationName,
@@ -136,10 +137,7 @@ class _SearchFoundItemsScreenState extends State<SearchFoundItemsScreen> {
                   const SizedBox(width: 4),
                   Text(
                     _formatRelativeDate(item.createdAt),
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: Colors.grey.shade700,
-                    ),
+                    style: TextStyle(fontSize: 14, color: Colors.grey.shade700),
                   ),
                 ],
               ),
@@ -173,7 +171,11 @@ class _SearchFoundItemsScreenState extends State<SearchFoundItemsScreen> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.info_outline, size: 20, color: Colors.black87),
+                    const Icon(
+                      Icons.info_outline,
+                      size: 20,
+                      color: Colors.black87,
+                    ),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Text(
