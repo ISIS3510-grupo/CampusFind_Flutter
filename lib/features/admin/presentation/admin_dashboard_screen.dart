@@ -76,7 +76,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Future<void> _open(WidgetBuilder builder) async {
     await Navigator.of(context).push(MaterialPageRoute<void>(builder: builder));
     if (!mounted) return;
-    await _viewModel.refreshPending();
+    // A registration or a claim review may have changed the numbers.
+    await _viewModel.load();
   }
 
   Future<void> _signOut() async {
@@ -191,12 +192,17 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
       children: [
-        if (_viewModel.isOffline || _viewModel.showingStoredData)
+        if (_viewModel.isOffline)
           _Notice(
             icon: Icons.cloud_off,
             text: data == null
                 ? 'Offline.'
                 : 'Offline: showing data saved at ${_time(data.updatedAt)}.',
+          )
+        else if (_viewModel.showingStoredData && data != null)
+          _Notice(
+            icon: Icons.history,
+            text: 'Showing data saved at ${_time(data.updatedAt)}.',
           ),
         if (_viewModel.pendingSync > 0)
           _Notice(
@@ -275,7 +281,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 claim: claim,
                 isOffline: _viewModel.isOffline,
                 onReview: () => _open(
-                  (_) => AdminClaimReviewScreen(reportId: claim.reportId),
+                  (_) => AdminClaimReviewScreen(
+                    reportId: claim.reportId,
+                    claimId: claim.claimId,
+                  ),
                 ),
               ),
             ),
@@ -593,7 +602,9 @@ class _OfficeActivityCard extends StatelessWidget {
               error ?? 'Loading…',
               style: const TextStyle(fontSize: 13, color: _grey),
             )
-          else if (activity.isEmpty || activity.foundBySlot.length != 7)
+          else if (activity.isEmpty ||
+              activity.foundBySlot.length != 7 ||
+              activity.claimsBySlot.length != 7)
             const Text(
               'There are no found items or claims in this period yet.',
               style: TextStyle(fontSize: 13, color: _grey),
@@ -816,6 +827,8 @@ class _Bar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // A zero count draws no bar; a small non-zero count stays visible.
+    if (height <= 0) return const SizedBox(width: 9);
     return Container(
       width: 9,
       height: height < 2 ? 2 : height,

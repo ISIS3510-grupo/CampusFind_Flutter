@@ -62,6 +62,7 @@ class _RegisterFoundItemScreenState extends State<RegisterFoundItemScreen> {
       description: _title.text,
       privateCharacteristics: _private.text,
     );
+    if (!mounted) return;
     if (status == RegisterStatus.sent || status == RegisterStatus.queued) {
       _title.clear();
       _private.clear();

@@ -2,16 +2,13 @@ import 'dart:convert';
 import 'dart:isolate';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sqflite/sqflite.dart';
 
 import '../domain/admin_dashboard_data.dart';
+import '../domain/admin_dashboard_repository.dart';
 import '../domain/office_activity.dart';
 import 'admin_local_database.dart';
-
-// Reads the admin dashboard (A01) from Firestore and computes the Sprint 4 BQ.
-abstract class AdminDashboardRepository {
-  Future<AdminDashboardData> fetch();
-}
 
 class FirestoreAdminDashboardRepository implements AdminDashboardRepository {
   FirestoreAdminDashboardRepository({
@@ -104,16 +101,15 @@ class FirestoreAdminDashboardRepository implements AdminDashboardRepository {
     final data = claim.data();
     final itemId = (data['foundItemId'] as String?) ?? '';
     final uid = (data['claimantUid'] as String?) ?? '';
+    // Separate reads: if the claimant lookup fails, the item details stay.
     Map<String, dynamic>? item;
     Map<String, dynamic>? user;
-    try {
-      final reads = await Future.wait([
-        _firestore.collection('foundItems').doc(itemId).get(),
-        _firestore.collection('users').doc(uid).get(),
-      ]);
-      item = reads[0].data();
-      user = reads[1].data();
-    } catch (_) {}
+    final reads = await Future.wait([
+      _read('foundItems', itemId),
+      _read('users', uid),
+    ]);
+    item = reads[0];
+    user = reads[1];
     final name = (user?['displayName'] as String?)?.trim();
     final email = user?['email'] as String?;
     return PendingClaimSummary(
@@ -129,17 +125,21 @@ class FirestoreAdminDashboardRepository implements AdminDashboardRepository {
     );
   }
 
+  Future<Map<String, dynamic>?> _read(String collection, String id) async {
+    if (id.isEmpty) return null;
+    try {
+      return (await _firestore.collection(collection).doc(id).get()).data();
+    } catch (error) {
+      debugPrint('Dashboard could not read $collection/$id: $error');
+      return null;
+    }
+  }
+
   static List<int> _millis(QuerySnapshot<Map<String, dynamic>> snapshot) => [
     for (final doc in snapshot.docs)
       if (doc.data()['createdAt'] case final Timestamp value)
         value.millisecondsSinceEpoch,
   ];
-}
-
-// Last dashboard shown, stored in SQLite (dashboard_snapshot table).
-abstract class AdminDashboardSnapshotStore {
-  Future<AdminDashboardData?> read(String adminUid);
-  Future<void> write(String adminUid, AdminDashboardData data);
 }
 
 class SqfliteAdminDashboardSnapshotStore

@@ -7,7 +7,7 @@
 // weeks are grouped by weekday and by office time block. Computed in a worker
 // isolate because it walks every timestamp of the period.
 
-// Office time blocks, in local time (Bogotá).
+// Office time blocks, in Bogotá time.
 enum OfficeBlock {
   morning('7-10', 7, 10),
   midday('10-13', 10, 13),
@@ -30,6 +30,8 @@ enum OfficeBlock {
     return outside;
   }
 }
+
+const bogotaOffset = Duration(hours: 5);
 
 const weekdayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -107,14 +109,30 @@ class OfficeActivity {
     'totalClaims': totalClaims,
   };
 
+  // A grid that is not 7 x blocks (for example an old or damaged snapshot)
+  // becomes an empty activity instead of breaking the chart.
   factory OfficeActivity.fromJson(Map<String, Object?> json) {
-    List<List<int>> grid(Object? value) => [
-      for (final row in (value as List? ?? const []))
-        [for (final cell in (row as List)) (cell as num).toInt()],
-    ];
+    List<List<int>>? grid(Object? value) {
+      try {
+        final rows = [
+          for (final row in (value as List))
+            [for (final cell in (row as List)) (cell as num).toInt()],
+        ];
+        final valid =
+            rows.length == 7 &&
+            rows.every((row) => row.length == OfficeBlock.values.length);
+        return valid ? rows : null;
+      } catch (_) {
+        return null;
+      }
+    }
+
+    final found = grid(json['found']);
+    final claims = grid(json['claims']);
+    if (found == null || claims == null) return empty;
     return OfficeActivity(
-      foundBySlot: grid(json['found']),
-      claimsBySlot: grid(json['claims']),
+      foundBySlot: found,
+      claimsBySlot: claims,
       days: (json['days'] as num?)?.toInt() ?? 0,
       totalFound: (json['totalFound'] as num?)?.toInt() ?? 0,
       totalClaims: (json['totalClaims'] as num?)?.toInt() ?? 0,
@@ -143,7 +161,12 @@ OfficeActivity computeOfficeActivity(OfficeActivityInput input) {
 
   void fill(List<List<int>> grid, List<int> millis) {
     for (final value in millis) {
-      final local = DateTime.fromMillisecondsSinceEpoch(value).toLocal();
+      // Office time in Bogotá (UTC-5, no daylight saving), whatever the
+      // time zone of the phone is.
+      final local = DateTime.fromMillisecondsSinceEpoch(
+        value,
+        isUtc: true,
+      ).subtract(bogotaOffset);
       grid[local.weekday - 1][OfficeBlock.of(local.hour).index]++;
     }
   }

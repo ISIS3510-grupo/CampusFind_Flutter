@@ -8,6 +8,7 @@ import '../../../models/campus_locations.dart';
 import '../../auth/data/auth_service.dart';
 import '../../reports/data/photo_picker.dart';
 import '../data/found_item_registration_repository.dart';
+import '../domain/found_item_registration_repository.dart';
 import '../domain/found_item_draft.dart';
 
 enum RegisterStatus { idle, saving, sent, queued, failed }
@@ -87,7 +88,14 @@ class RegisterFoundItemViewModel extends ChangeNotifier {
     if (_isOffline) return;
     try {
       final loaded = await _loadLocations().timeout(const Duration(seconds: 8));
-      if (loaded.isNotEmpty) _locations = loaded;
+      if (loaded.isNotEmpty) {
+        _locations = loaded;
+        // A building chosen from the local catalog may not exist in the
+        // loaded one; the dropdown cannot show a value that is not listed.
+        if (!loaded.any((location) => location.name == _locationName)) {
+          _locationName = null;
+        }
+      }
     } catch (_) {
       // Keeps the local campus catalog.
     }
@@ -204,7 +212,9 @@ class RegisterFoundItemViewModel extends ChangeNotifier {
         _message =
             'Connection restored. $sent pending item${sent == 1 ? '' : 's'} sent.';
       }
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('Found item outbox sync failed: $error');
+    }
     _pending = await _safeCount();
     _notify();
   }

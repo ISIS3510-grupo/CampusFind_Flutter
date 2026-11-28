@@ -7,6 +7,8 @@ import '../../auth/data/auth_service.dart';
 import '../data/admin_dashboard_repository.dart';
 import '../data/found_item_registration_repository.dart';
 import '../domain/admin_dashboard_data.dart';
+import '../domain/admin_dashboard_repository.dart';
+import '../domain/found_item_registration_repository.dart';
 
 // Admin dashboard (A01). Shows the last stored snapshot right away, then
 // refreshes it from Firestore. Without connection it keeps the snapshot and
@@ -34,6 +36,11 @@ class AdminDashboardViewModel extends ChangeNotifier {
 
   StreamSubscription<bool>? _connectionSubscription;
   bool _disposed = false;
+
+  // A refresh asked for while another load is running; it runs right after.
+  bool _reloadRequested = false;
+  // Message to show once the refresh after a reconnection succeeds.
+  String? _messageAfterLoad;
 
   AdminDashboardData? _data;
   AdminDashboardData? get data => _data;
@@ -65,7 +72,17 @@ class AdminDashboardViewModel extends ChangeNotifier {
   }
 
   Future<void> load() async {
-    if (_isLoading) return;
+    if (_isLoading) {
+      _reloadRequested = true;
+      return;
+    }
+    do {
+      _reloadRequested = false;
+      await _loadOnce();
+    } while (_reloadRequested && !_disposed);
+  }
+
+  Future<void> _loadOnce() async {
     _isLoading = true;
     _errorMessage = null;
     _notify();
@@ -79,11 +96,12 @@ class AdminDashboardViewModel extends ChangeNotifier {
         _notify();
       }
     }
-    _pendingSync = await _safe(_registrations.pendingCount) ?? _pendingSync;
 
     _isOffline = !await _connectivity.isOnline();
     if (_isOffline) {
+      _pendingSync = await _safe(_registrations.pendingCount) ?? _pendingSync;
       _isLoading = false;
+      _messageAfterLoad = null;
       if (_data == null) {
         _errorMessage =
             'No connection and no saved dashboard yet. It will load when the '
@@ -93,6 +111,12 @@ class AdminDashboardViewModel extends ChangeNotifier {
       return;
     }
 
+    // Online: every refresh also retries the items still waiting in the
+    // outbox (for example after a Firestore error while the phone stayed
+    // online), so they are not stuck until the next reconnection.
+    final sent = await _safe(_registrations.syncPending) ?? 0;
+    _pendingSync = await _safe(_registrations.pendingCount) ?? _pendingSync;
+
     try {
       final fresh = await _repository.fetch().timeout(
         const Duration(seconds: 15),
@@ -100,11 +124,20 @@ class AdminDashboardViewModel extends ChangeNotifier {
       _data = fresh;
       _showingStoredData = false;
       if (uid != null) await _safe(() => _snapshots.write(uid, fresh));
-    } catch (_) {
+      final reconnect = _messageAfterLoad;
+      if (reconnect != null || sent > 0) {
+        _message = sent > 0
+            ? '${reconnect ?? ''}$sent found item${sent == 1 ? '' : 's'} sent.'
+                  .trim()
+            : '${reconnect}Dashboard updated.';
+      }
+    } catch (error) {
+      debugPrint('Admin dashboard refresh failed: $error');
       _errorMessage = _data == null
           ? 'The dashboard could not be loaded. Pull down to try again.'
           : 'Could not refresh. Showing the last saved data.';
     } finally {
+      _messageAfterLoad = null;
       _isLoading = false;
       _notify();
     }
@@ -125,21 +158,18 @@ class AdminDashboardViewModel extends ChangeNotifier {
       _notify();
       return;
     }
-    final wasOffline = _isOffline;
+    if (_isOffline) _messageAfterLoad = 'Connection restored. ';
     _isOffline = false;
-    final sent = await _safe(_registrations.syncPending) ?? 0;
-    if (wasOffline || sent > 0) {
-      _message = sent > 0
-          ? 'Connection restored. $sent found item${sent == 1 ? '' : 's'} sent.'
-          : 'Connection restored. Dashboard updated.';
-    }
+    _notify();
+    // load() sends the outbox and then refreshes the metrics.
     await load();
   }
 
   Future<T?> _safe<T>(Future<T> Function() action) async {
     try {
       return await action();
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Admin dashboard local operation failed: $error');
       return null;
     }
   }

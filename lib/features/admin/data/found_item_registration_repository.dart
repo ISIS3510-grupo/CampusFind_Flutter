@@ -3,23 +3,12 @@ import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart';
 
 import '../../../core/network/connectivity_service.dart';
 import '../domain/found_item_draft.dart';
+import '../domain/found_item_registration_repository.dart';
 import 'found_item_outbox.dart';
-
-enum RegistrationResult { sent, queued }
-
-// Registers found items from the office (A02). Writes to Firestore when there
-// is a connection and keeps the item in the SQLite outbox when there is not
-// (or when Firestore does not answer in time). Pending items are sent again
-// when the connection comes back.
-abstract class FoundItemRegistrationRepository {
-  String newId();
-  Future<RegistrationResult> register(FoundItemDraft draft);
-  Future<int> syncPending();
-  Future<int> pendingCount();
-}
 
 class FirestoreFoundItemRegistrationRepository
     implements FoundItemRegistrationRepository {
@@ -49,7 +38,7 @@ class FirestoreFoundItemRegistrationRepository
   @override
   Future<RegistrationResult> register(FoundItemDraft draft) async {
     if (!await _connectivity.isOnline()) {
-      await _outbox.save(draft);
+      await _queue(draft);
       return RegistrationResult.queued;
     }
     try {
@@ -57,21 +46,38 @@ class FirestoreFoundItemRegistrationRepository
       return RegistrationResult.sent;
     } on FirebaseException catch (error) {
       if (error.code == 'permission-denied') rethrow;
-      await _outbox.save(draft);
+      await _queue(draft);
       return RegistrationResult.queued;
     } on TimeoutException {
-      await _outbox.save(draft);
+      await _queue(draft);
       return RegistrationResult.queued;
     } on SocketException {
-      await _outbox.save(draft);
+      await _queue(draft);
       return RegistrationResult.queued;
     }
   }
 
   @override
-  Future<int> syncPending() => _runningSync ??= _sync().whenComplete(() {
-    _runningSync = null;
-  });
+  Future<int> syncPending() => _runningSync ??= _syncUntilSettled()
+      .whenComplete(() => _runningSync = null);
+
+  // An item saved while a sync is running may be missed by that sync, so the
+  // sync runs again until no item was saved during it.
+  bool _savedDuringSync = false;
+
+  Future<int> _syncUntilSettled() async {
+    var total = 0;
+    do {
+      _savedDuringSync = false;
+      total += await _sync();
+    } while (_savedDuringSync);
+    return total;
+  }
+
+  Future<void> _queue(FoundItemDraft draft) async {
+    await _outbox.save(draft);
+    if (_runningSync != null) _savedDuringSync = true;
+  }
 
   Future<int> _sync() async {
     if (!await _connectivity.isOnline()) return 0;
@@ -82,6 +88,7 @@ class FirestoreFoundItemRegistrationRepository
         await _outbox.remove(draft.id);
         sent++;
       } catch (error) {
+        debugPrint('Found item ${draft.id} not sent yet: $error');
         await _outbox.markFailed(draft.id, error.toString());
         // The connection dropped again: the rest waits for the next sync.
         if (error is TimeoutException || error is SocketException) break;

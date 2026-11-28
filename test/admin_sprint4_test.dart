@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:campusfind_flutter/core/network/connectivity_service.dart';
-import 'package:campusfind_flutter/features/admin/data/admin_dashboard_repository.dart';
-import 'package:campusfind_flutter/features/admin/data/found_item_registration_repository.dart';
+import 'package:campusfind_flutter/features/admin/domain/admin_dashboard_repository.dart';
+import 'package:campusfind_flutter/features/admin/domain/found_item_registration_repository.dart';
 import 'package:campusfind_flutter/features/admin/domain/admin_dashboard_data.dart';
 import 'package:campusfind_flutter/features/admin/domain/found_item_draft.dart';
 import 'package:campusfind_flutter/features/admin/domain/office_activity.dart';
@@ -91,7 +91,7 @@ class FakeDashboardRepository implements AdminDashboardRepository {
       matchesToday: 4,
       activity: computeOfficeActivity(
         OfficeActivityInput(
-          foundMillis: [DateTime(2026, 11, 23, 9).millisecondsSinceEpoch],
+          foundMillis: [DateTime.utc(2026, 11, 23, 14).millisecondsSinceEpoch],
           claimMillis: const [],
           days: 60,
         ),
@@ -116,17 +116,17 @@ class MemorySnapshots implements AdminDashboardSnapshotStore {
 void main() {
   group('Sprint 4 BQ: office activity by weekday and time block', () {
     test('groups found items and claims by weekday and block', () {
-      // 23 Nov 2026 is a Monday.
+      // 23 Nov 2026 is a Monday. Instants are UTC; Bogotá is UTC-5.
       final activity = computeOfficeActivity(
         OfficeActivityInput(
           foundMillis: [
-            DateTime(2026, 11, 23, 9, 30).millisecondsSinceEpoch,
-            DateTime(2026, 11, 23, 8).millisecondsSinceEpoch,
-            DateTime(2026, 11, 25, 14).millisecondsSinceEpoch,
+            DateTime.utc(2026, 11, 23, 14, 30).millisecondsSinceEpoch,
+            DateTime.utc(2026, 11, 23, 13).millisecondsSinceEpoch,
+            DateTime.utc(2026, 11, 25, 19).millisecondsSinceEpoch,
           ],
           claimMillis: [
-            DateTime(2026, 11, 23, 9).millisecondsSinceEpoch,
-            DateTime(2026, 11, 29, 21).millisecondsSinceEpoch,
+            DateTime.utc(2026, 11, 23, 14).millisecondsSinceEpoch,
+            DateTime.utc(2026, 11, 30, 2).millisecondsSinceEpoch,
           ],
           days: 60,
         ),
@@ -144,7 +144,7 @@ void main() {
     test('survives a JSON round trip for the SQLite snapshot', () {
       final activity = computeOfficeActivity(
         OfficeActivityInput(
-          foundMillis: [DateTime(2026, 11, 24, 11).millisecondsSinceEpoch],
+          foundMillis: [DateTime.utc(2026, 11, 24, 16).millisecondsSinceEpoch],
           claimMillis: const [],
           days: 30,
         ),
@@ -152,6 +152,28 @@ void main() {
       final copy = OfficeActivity.fromJson(activity.toJson());
       expect(copy.foundBySlot, activity.foundBySlot);
       expect(copy.days, 30);
+    });
+
+    test('uses Bogotá time whatever the device time zone is', () {
+      // 22:00 UTC on Monday is 17:00 in Bogotá: Monday, 16-19 block.
+      final activity = computeOfficeActivity(
+        OfficeActivityInput(
+          foundMillis: [DateTime.utc(2026, 11, 23, 22).millisecondsSinceEpoch],
+          claimMillis: const [],
+          days: 60,
+        ),
+      );
+      expect(activity.foundBySlot[0][OfficeBlock.evening.index], 1);
+    });
+
+    test('a damaged snapshot becomes an empty activity', () {
+      final activity = OfficeActivity.fromJson({
+        'found': [
+          [1],
+        ],
+        'days': 60,
+      });
+      expect(activity.isEmpty, isTrue);
     });
 
     test('blocks follow the office hours', () {
@@ -164,14 +186,16 @@ void main() {
   });
 
   group('A02 register found item', () {
-    RegisterFoundItemViewModel build(FakeConnectivity net, FakeRegistrations repo) =>
-        RegisterFoundItemViewModel(
-          repository: repo,
-          connectivity: net,
-          photoPicker: NoPhotos(),
-          loadLocations: () async => defaultUniandesLocations,
-          authService: const FakeAuth(),
-        );
+    RegisterFoundItemViewModel build(
+      FakeConnectivity net,
+      FakeRegistrations repo,
+    ) => RegisterFoundItemViewModel(
+      repository: repo,
+      connectivity: net,
+      photoPicker: NoPhotos(),
+      loadLocations: () async => defaultUniandesLocations,
+      authService: const FakeAuth(),
+    );
 
     test('validates the required fields', () async {
       final net = FakeConnectivity(true);
@@ -184,47 +208,50 @@ void main() {
       expect(vm.validate(title: 'Calculator'), isNull);
     });
 
-    test('sends online and queues offline, then syncs on reconnection', () async {
-      final net = FakeConnectivity(true);
-      final repo = FakeRegistrations(net);
-      final vm = build(net, repo);
-      await vm.start();
+    test(
+      'sends online and queues offline, then syncs on reconnection',
+      () async {
+        final net = FakeConnectivity(true);
+        final repo = FakeRegistrations(net);
+        final vm = build(net, repo);
+        await vm.start();
 
-      vm
-        ..selectCategory('electronics')
-        ..selectLocation(defaultUniandesLocations.first.name);
-      expect(
-        await vm.submit(
-          title: 'Calculator',
-          description: 'Calculator',
-          privateCharacteristics: 'Name on the back',
-        ),
-        RegisterStatus.sent,
-      );
-      expect(repo.sent.single.reporterUid, 'admin1');
-      expect(repo.sent.single.privateCharacteristics, 'Name on the back');
+        vm
+          ..selectCategory('electronics')
+          ..selectLocation(defaultUniandesLocations.first.name);
+        expect(
+          await vm.submit(
+            title: 'Calculator',
+            description: 'Calculator',
+            privateCharacteristics: 'Name on the back',
+          ),
+          RegisterStatus.sent,
+        );
+        expect(repo.sent.single.reporterUid, 'admin1');
+        expect(repo.sent.single.privateCharacteristics, 'Name on the back');
 
-      net.online = false;
-      vm
-        ..selectCategory('keys')
-        ..selectLocation(defaultUniandesLocations.first.name);
-      expect(
-        await vm.submit(
-          title: 'Keys',
-          description: 'Keys',
-          privateCharacteristics: '',
-        ),
-        RegisterStatus.queued,
-      );
-      expect(vm.pending, 1);
+        net.online = false;
+        vm
+          ..selectCategory('keys')
+          ..selectLocation(defaultUniandesLocations.first.name);
+        expect(
+          await vm.submit(
+            title: 'Keys',
+            description: 'Keys',
+            privateCharacteristics: '',
+          ),
+          RegisterStatus.queued,
+        );
+        expect(vm.pending, 1);
 
-      net.change(true);
-      await Future<void>.delayed(Duration.zero);
-      await Future<void>.delayed(Duration.zero);
-      expect(repo.sent, hasLength(2));
-      expect(vm.pending, 0);
-      vm.dispose();
-    });
+        net.change(true);
+        await Future<void>.delayed(Duration.zero);
+        await Future<void>.delayed(Duration.zero);
+        expect(repo.sent, hasLength(2));
+        expect(vm.pending, 0);
+        vm.dispose();
+      },
+    );
   });
 
   group('A01 admin dashboard', () {
