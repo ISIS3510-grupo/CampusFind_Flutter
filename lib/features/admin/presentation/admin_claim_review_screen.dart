@@ -4,6 +4,8 @@ import '../data/firestore_admin_claim_review_repository.dart';
 import '../domain/claim_review_case.dart';
 import '../domain/ownership_comparison.dart';
 import '../viewmodel/admin_claim_review_view_model.dart';
+import 'admin_delivery_navigation.dart';
+import 'admin_walk_in_screen.dart';
 
 class AdminClaimReviewScreen extends StatefulWidget {
   const AdminClaimReviewScreen({
@@ -11,14 +13,12 @@ class AdminClaimReviewScreen extends StatefulWidget {
     this.reportId,
     this.foundItemId,
     this.claimId,
-    this.walkIn = false,
     this.viewModel,
   });
 
   final String? reportId;
   final String? foundItemId;
   final String? claimId;
-  final bool walkIn;
   final AdminClaimReviewViewModel? viewModel;
 
   @override
@@ -28,9 +28,6 @@ class AdminClaimReviewScreen extends StatefulWidget {
 class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
   late final AdminClaimReviewViewModel _model;
   late final bool _ownsModel;
-  late final TextEditingController _reportController;
-  final _emailController = TextEditingController();
-  bool _walkIn = false;
 
   @override
   void initState() {
@@ -41,8 +38,6 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
         AdminClaimReviewViewModel(
           repository: FirestoreAdminClaimReviewRepository(),
         );
-    _reportController = TextEditingController(text: widget.reportId);
-    _walkIn = widget.walkIn;
     _model.load(
       reportId: widget.reportId,
       foundItemId: widget.foundItemId,
@@ -52,8 +47,6 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
 
   @override
   void dispose() {
-    _reportController.dispose();
-    _emailController.dispose();
     if (_ownsModel) _model.dispose();
     super.dispose();
   }
@@ -74,25 +67,37 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
   }
 
   Future<void> _deliver() async {
-    await _model.deliver();
-  }
-
-  Future<void> _walkInDelivery() async {
-    final reportId = _reportController.text.trim();
-    final itemId = widget.foundItemId ?? _model.selectedClaim?.foundItemId;
-    if (itemId == null) return;
-    await _model.walkIn(
-      reportId: reportId,
-      foundItemId: itemId,
-      studentEmail: _emailController.text,
+    final success = await _model.deliver();
+    if (!mounted) return;
+    if (!success) {
+      if (_model.message != null) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(_model.message!)));
+      }
+      return;
+    }
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Delivery recorded'),
+        content: const Text('The claim and item were updated successfully.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('Done'),
+          ),
+        ],
+      ),
     );
+    if (mounted) returnToAdminDashboard(context);
   }
 
   Future<void> _close() async {
     final claim = _model.selectedClaim;
-    final reportId = claim?.reportId ?? _reportController.text.trim();
+    final reportId = claim?.reportId;
     final itemId = claim?.foundItemId ?? widget.foundItemId;
-    if (itemId == null) return;
+    if (itemId == null || reportId == null) return;
     final result = await _model.close(reportId: reportId, foundItemId: itemId);
     if (result && mounted) _back();
   }
@@ -135,10 +140,7 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
                   const Center(child: CircularProgressIndicator()),
                 if (_model.accessDenied)
                   const Text('Administrator access is required.'),
-                if (_model.message != null &&
-                    !(_walkIn &&
-                        _model.message ==
-                            'No pending claims are available for review.')) ...[
+                if (_model.message != null) ...[
                   Text(
                     _model.message!,
                     style: TextStyle(
@@ -160,7 +162,7 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
                 if (!_model.isLoading &&
                     !_model.accessDenied &&
                     !_model.isOffline)
-                  if (_walkIn) _walkInContent() else _claimContent(),
+                  _claimContent(),
               ],
             ),
           ),
@@ -171,7 +173,11 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
 
   Widget _claimContent() {
     final claim = _model.selectedClaim;
-    if (claim == null) return const SizedBox.shrink();
+    if (claim == null) {
+      return widget.foundItemId == null
+          ? const SizedBox.shrink()
+          : _walkInButton();
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -196,31 +202,23 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
         ],
         _claimantCard(claim),
         const SizedBox(height: 26),
-        _sectionTitle('Found item and lost report'),
-        _outlined(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Found: ${claim.foundItemTitle}'),
-              const SizedBox(height: 8),
-              Text('Lost: ${claim.reportTitle}'),
-              const SizedBox(height: 8),
-              Text('Claim: ${claim.status}'),
-            ],
-          ),
-        ),
-        const SizedBox(height: 22),
         _sectionTitle('Compare claim answers'),
         _outlined(
           Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Text(
+                'Found: ${claim.foundItemTitle} · Lost: ${claim.reportTitle}',
+                style: const TextStyle(fontSize: 12, color: Color(0xFF737373)),
+              ),
+              const SizedBox(height: 5),
               _detail('Student’s answer', claim.ownershipAnswer),
               _detail('Private item detail', claim.foundPrivateDetail),
               _detail('Report’s private detail', claim.reportPrivateDetail),
               const SizedBox(height: 9),
               Text(
-                'Advisory comparison: ${compareOwnership(claim.foundPrivateDetail, claim.ownershipAnswer).verdict}',
+                'Advisory comparison: ${_comparisonLabel(claim)}',
+                style: const TextStyle(fontWeight: FontWeight.w600),
               ),
               const Text(
                 'Staff must verify ownership independently.',
@@ -231,7 +229,9 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
         ),
         if (!_model.delivered) ...[
           _check(
-            'I compared the private ownership details and verified ownership.',
+            claim.foundPrivateDetail?.trim().isNotEmpty == true
+                ? 'I compared the private ownership details and verified ownership.'
+                : 'No private item detail is recorded. I verified ownership using other evidence.',
             _model.ownershipChecked,
             _model.setOwnershipChecked,
           ),
@@ -275,82 +275,6 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
     );
   }
 
-  Widget _walkInContent() {
-    final itemId = widget.foundItemId ?? _model.selectedClaim?.foundItemId;
-    final evidence = _model.walkInEvidence;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _sectionTitle('Register walk-in delivery'),
-        TextField(
-          controller: _reportController,
-          onChanged: (_) => _model.clearWalkInEvidence(),
-          decoration: const InputDecoration(labelText: 'Lost report ID'),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _emailController,
-          keyboardType: TextInputType.emailAddress,
-          decoration: const InputDecoration(
-            labelText: 'Student’s institutional email',
-          ),
-        ),
-        const SizedBox(height: 12),
-        OutlinedButton(
-          onPressed: _model.isBusy || itemId == null
-              ? null
-              : () => _model.loadWalkInEvidence(
-                  reportId: _reportController.text.trim(),
-                  foundItemId: itemId,
-                ),
-          child: const Text('Load ownership details'),
-        ),
-        if (!_model.delivered && evidence != null) ...[
-          const SizedBox(height: 18),
-          _outlined(
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Found: ${evidence.itemTitle}'),
-                Text('Lost: ${evidence.reportTitle}'),
-                _detail('Private item detail', evidence.foundPrivateDetail),
-                _detail(
-                  'Report’s private detail',
-                  evidence.reportPrivateDetail,
-                ),
-              ],
-            ),
-          ),
-          _check(
-            'I compared the private ownership details and verified ownership.',
-            _model.ownershipChecked,
-            _model.setOwnershipChecked,
-          ),
-          _physicalCheck(),
-          const SizedBox(height: 18),
-          _deliveryButton(
-            onPressed:
-                _model.ownershipChecked &&
-                    _model.identityChecked &&
-                    !_model.isBusy &&
-                    !_model.isOffline
-                ? _walkInDelivery
-                : null,
-          ),
-        ],
-        if (_model.delivered) ...[
-          const SizedBox(height: 18),
-          const Text('Physical delivery has been recorded.'),
-          const SizedBox(height: 12),
-          FilledButton(
-            onPressed: _model.isBusy ? null : _close,
-            child: const Text('Finalize and close report'),
-          ),
-        ],
-      ],
-    );
-  }
-
   Widget _claimantCard(ClaimReviewCase claim) => Container(
     padding: const EdgeInsets.all(18),
     decoration: BoxDecoration(
@@ -372,9 +296,11 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
         const SizedBox(height: 8),
         Text(claim.claimantEmail, style: const TextStyle(fontSize: 13)),
         const SizedBox(height: 8),
-        const Text(
-          'Digital ownership answers submitted',
-          style: TextStyle(fontSize: 13),
+        Text(
+          claim.ownershipAnswer?.isNotEmpty == true
+              ? 'Digital ownership answers submitted'
+              : 'Digital ownership answer unavailable',
+          style: const TextStyle(fontSize: 13),
         ),
       ],
     ),
@@ -387,6 +313,23 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
       style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w500),
     ),
   );
+
+  String _comparisonLabel(ClaimReviewCase claim) {
+    if (claim.foundPrivateDetail?.trim().isNotEmpty != true) {
+      return 'Cannot compare: private item detail not recorded';
+    }
+    if (claim.ownershipAnswer?.trim().isNotEmpty != true) {
+      return 'Cannot compare: student answer unavailable';
+    }
+    return switch (compareOwnership(
+      claim.foundPrivateDetail,
+      claim.ownershipAnswer,
+    ).verdict) {
+      'LIKELY_MATCH' => 'Private item detail matches',
+      'PARTIAL_MATCH' => 'Private item detail partially matches',
+      _ => 'Private item detail does not match',
+    };
+  }
 
   Widget _outlined(Widget child) => Container(
     width: double.infinity,
@@ -462,13 +405,23 @@ class _AdminClaimReviewScreenState extends State<AdminClaimReviewScreen> {
   Widget _walkInButton() => SizedBox(
     height: 42,
     child: OutlinedButton(
-      onPressed: _model.isOffline || _model.isBusy
+      onPressed:
+          _model.isOffline ||
+              _model.isBusy ||
+              (widget.foundItemId ?? _model.selectedClaim?.foundItemId) == null
           ? null
-          : () {
-              setState(() {
-                _walkIn = true;
-                _reportController.text = _model.selectedClaim?.reportId ?? '';
-              });
+          : () async {
+              final itemId =
+                  widget.foundItemId ?? _model.selectedClaim!.foundItemId;
+              final changed = await Navigator.of(context).push<bool>(
+                MaterialPageRoute<bool>(
+                  builder: (_) => AdminWalkInScreen(foundItemId: itemId),
+                ),
+              );
+              if (changed == true && mounted) {
+                _model.changed = true;
+                _back();
+              }
             },
       child: const Text('Register walk-in delivery instead'),
     ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/widgets/storage_image.dart';
 import '../../admin/presentation/admin_claim_review_screen.dart';
+import '../../admin/presentation/admin_walk_in_screen.dart';
 import '../data/firestore_found_inventory_repository.dart';
 import '../domain/found_inventory_item.dart';
 import '../viewmodel/found_inventory_detail_view_model.dart';
@@ -19,7 +20,7 @@ class FoundInventoryDetailScreen extends StatefulWidget {
 
   final String itemId;
   final FoundInventoryDetailViewModel? viewModel;
-  // Hooks for the later claim review and walk-in delivery flows.
+  // Optional hooks used by navigation tests and host integrations.
   final InventoryAction? onOpenClaimReview;
   final InventoryAction? onRegisterWalkInDelivery;
 
@@ -96,8 +97,7 @@ class _FoundInventoryDetailScreenState
   Future<bool> _openWalkIn(String itemId) async =>
       await Navigator.of(context).push<bool>(
         MaterialPageRoute<bool>(
-          builder: (_) =>
-              AdminClaimReviewScreen(foundItemId: itemId, walkIn: true),
+          builder: (_) => AdminWalkInScreen(foundItemId: itemId),
         ),
       ) ??
       false;

@@ -1,3 +1,4 @@
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
 
 import '../../../core/network/connectivity_service.dart';
@@ -21,7 +22,6 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
   String? selectedClaimId;
   String? message;
   String? cachedItemTitle;
-  WalkInEvidence? walkInEvidence;
   bool isLoading = false;
   bool isBusy = false;
   bool isOffline = false;
@@ -132,13 +132,6 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void clearWalkInEvidence() {
-    walkInEvidence = null;
-    ownershipChecked = false;
-    identityChecked = false;
-    notifyListeners();
-  }
-
   Future<bool> _online() async {
     try {
       if (await connectivity.isOnline()) return true;
@@ -150,35 +143,6 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     identityChecked = false;
     notifyListeners();
     return false;
-  }
-
-  Future<void> loadWalkInEvidence({
-    required String reportId,
-    required String foundItemId,
-  }) async {
-    walkInEvidence = null;
-    ownershipChecked = false;
-    identityChecked = false;
-    if (!await _online()) return;
-    if (await authService.verifyAdminRole() != null) {
-      _deny();
-      return;
-    }
-    isBusy = true;
-    message = null;
-    notifyListeners();
-    try {
-      walkInEvidence = await repository.loadWalkInEvidence(
-        reportId: reportId,
-        foundItemId: foundItemId,
-      );
-    } catch (_) {
-      message =
-          'Could not load this report and item. Check the IDs and connection.';
-    } finally {
-      isBusy = false;
-      notifyListeners();
-    }
   }
 
   Future<bool> review({required bool approve}) async {
@@ -203,34 +167,6 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
     return _run(
       () => repository.deliverClaim(claim),
       claim.foundItemId,
-      deliveredNow: true,
-    );
-  }
-
-  Future<bool> walkIn({
-    required String reportId,
-    required String foundItemId,
-    required String studentEmail,
-  }) async {
-    if (isBusy ||
-        isOffline ||
-        walkInEvidence?.reportId != reportId.trim() ||
-        walkInEvidence?.foundItemId != foundItemId.trim() ||
-        !ownershipChecked ||
-        !identityChecked ||
-        reportId.trim().isEmpty ||
-        foundItemId.trim().isEmpty ||
-        studentEmail.trim().isEmpty ||
-        !await _online()) {
-      return false;
-    }
-    return _run(
-      () => repository.deliverWalkIn(
-        reportId: reportId.trim(),
-        foundItemId: foundItemId.trim(),
-        studentEmail: studentEmail.trim(),
-      ),
-      foundItemId,
       deliveredNow: true,
     );
   }
@@ -265,7 +201,14 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
       if (deliveredNow) delivered = true;
       message = deliveredNow ? 'Delivery recorded.' : 'Claim review recorded.';
       return result;
-    } catch (_) {
+    } on FirebaseFunctionsException catch (error) {
+      debugPrint('Admin claim action failed: ${error.code}');
+      message =
+          'Admin action error (${error.code}): '
+          '${error.message ?? 'Check the service and current record status.'}';
+      return false;
+    } catch (error) {
+      debugPrint('Admin claim action failed: ${error.runtimeType}');
       message =
           'Action could not be completed. Refresh and check current statuses.';
       return false;
