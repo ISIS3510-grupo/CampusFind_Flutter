@@ -319,10 +319,16 @@ function createAdminHandoff({ db, auth, FieldValue, HttpsError }) {
       const item = await tx.get(db.collection("foundItems").doc(foundItemId));
       const claims = await tx.get(db.collection("claims").where("reportId", "==", reportId));
       const walkIn = await tx.get(db.collection("walkInDeliveries").doc(foundItemId));
+      // Walk-ins recorded before the key changed to the item id were stored
+      // under "<reportId>_<foundItemId>"; they still allow closing.
+      const legacyWalkIn = await tx.get(
+        db.collection("walkInDeliveries").doc(`${reportId}_${foundItemId}`));
+      const walkInMatches = (walkIn.exists && walkIn.data().reportId === reportId) ||
+        legacyWalkIn.exists;
       const deliveredClaim = claims.docs.some((doc) =>
         doc.data().foundItemId === foundItemId && doc.data().status === "delivered");
       if (report.status !== "claimed" || item.data()?.status !== "claimed" ||
-          (!deliveredClaim && !(walkIn.exists && walkIn.data().reportId === reportId))) {
+          (!deliveredClaim && !walkInMatches)) {
         fail("failed-precondition", "Only a delivered report can be closed.");
       }
       const timestamp = FieldValue.serverTimestamp();

@@ -1,11 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 
-abstract class WalkInDeliveryRepository {
-  Future<void> deliver({
-    required String foundItemId,
-    required String studentEmail,
-  });
-}
+import '../domain/walk_in_delivery_repository.dart';
 
 class FirestoreWalkInDeliveryRepository implements WalkInDeliveryRepository {
   FirestoreWalkInDeliveryRepository({FirebaseFunctions? functions})

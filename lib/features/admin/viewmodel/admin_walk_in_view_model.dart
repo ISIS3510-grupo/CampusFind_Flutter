@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../found_inventory/data/found_inventory_runtime.dart';
 import '../../found_inventory/viewmodel/found_inventory_detail_view_model.dart';
-import '../data/firestore_walk_in_repository.dart';
+import '../domain/walk_in_delivery_repository.dart';
 
 class AdminWalkInViewModel extends ChangeNotifier {
   AdminWalkInViewModel({
@@ -11,7 +11,13 @@ class AdminWalkInViewModel extends ChangeNotifier {
     required this.repository,
     this.disposeInventory = false,
   }) {
-    inventory.addListener(notifyListeners);
+    inventory.addListener(_notify);
+  }
+
+  bool _disposed = false;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
   }
 
   final FoundInventoryDetailViewModel inventory;
@@ -42,38 +48,43 @@ class AdminWalkInViewModel extends ChangeNotifier {
   Future<void> refresh(String foundItemId) async {
     identityChecked = false;
     error = null;
-    notifyListeners();
+    _notify();
     await inventory.refresh(foundItemId);
   }
 
   void setEmail(String value) {
+    // A different student needs a new identity check; only case or spaces
+    // do not change who it is.
+    if (value.trim().toLowerCase() != email.trim().toLowerCase()) {
+      identityChecked = false;
+    }
     email = value;
     error = null;
-    notifyListeners();
+    _notify();
   }
 
   void setIdentityChecked(bool value) {
     identityChecked = value;
-    notifyListeners();
+    _notify();
   }
 
   Future<bool> deliver(String foundItemId) async {
     if (isBusy || changed) return false;
     if (!emailValid) {
       error = 'Enter a valid Uniandes email.';
-      notifyListeners();
+      _notify();
       return false;
     }
     if (!canDeliver) {
       error = inventory.isOffline
           ? 'Reconnect before registering a delivery.'
           : 'Verify the physical ID before registering delivery.';
-      notifyListeners();
+      _notify();
       return false;
     }
     isBusy = true;
     error = null;
-    notifyListeners();
+    _notify();
     try {
       if (!await inventory.checkOnlineBeforeAction()) {
         error = 'Reconnect before registering a delivery.';
@@ -91,13 +102,16 @@ class AdminWalkInViewModel extends ChangeNotifier {
       changed = true;
       return true;
     } on FirebaseFunctionsException catch (exception) {
-      debugPrint('Admin walk-in delivery failed: ${exception.code}');
+      debugPrint(
+        'Admin walk-in delivery failed: ${exception.code} ${exception.message}',
+      );
       error = switch (exception.code) {
         'permission-denied' => 'Administrator access is required.',
         'invalid-argument' => 'Enter a valid Uniandes email.',
+        'not-found' =>
+          'No student account or item was found for this delivery.',
         _ =>
-          'Delivery service error (${exception.code}): '
-              '${exception.message ?? 'Check the service and item status.'}',
+          'Delivery could not be completed. Check the item status and retry.',
       };
       return false;
     } catch (exception) {
@@ -105,14 +119,17 @@ class AdminWalkInViewModel extends ChangeNotifier {
       error = 'Delivery could not be completed. Retry after checking the item.';
       return false;
     } finally {
+      // The cache was already invalidated if the delivery finished after the
+      // screen closed; only the notification is skipped.
       isBusy = false;
-      notifyListeners();
+      _notify();
     }
   }
 
   @override
   void dispose() {
-    inventory.removeListener(notifyListeners);
+    _disposed = true;
+    inventory.removeListener(_notify);
     if (disposeInventory) inventory.dispose();
     super.dispose();
   }

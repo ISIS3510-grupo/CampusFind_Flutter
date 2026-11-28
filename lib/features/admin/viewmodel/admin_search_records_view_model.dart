@@ -1,5 +1,3 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
-
 import 'dart:io';
 import 'dart:isolate';
 
@@ -10,6 +8,7 @@ import '../../../core/data/lost_report_repository.dart';
 import '../../../core/models/found_item.dart';
 import '../../../core/models/lost_report.dart';
 import '../data/admin_records_local_storage.dart';
+import '../data/firestore_user_email_repository.dart';
 import '../data/pending_claim_repository.dart';
 import '../domain/admin_record_item.dart';
 import '../domain/pending_claim_reference.dart';
@@ -40,7 +39,8 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
     AdminRecordsFilterWorker? filterWorker,
     AdminRecordsLocalStorage? localStorage,
     Future<Map<String, String>> Function()? loadUserEmails,
-  }) : _loadUserEmails = loadUserEmails ?? _firestoreUserEmails,
+  }) : _loadUserEmails =
+           loadUserEmails ?? const FirestoreUserEmailRepository().loadEmails,
        _foundItemRepository =
            foundItemRepository ?? const FoundItemRepository(),
        _lostReportRepository =
@@ -55,14 +55,6 @@ class AdminSearchRecordsViewModel extends ChangeNotifier {
   final PendingClaimRepository _pendingClaimRepository;
   // uid -> email, so staff can search records by the student's email.
   final Future<Map<String, String>> Function() _loadUserEmails;
-
-  static Future<Map<String, String>> _firestoreUserEmails() async {
-    final snapshot = await FirebaseFirestore.instance.collection('users').get();
-    return {
-      for (final doc in snapshot.docs)
-        if (doc.data()['email'] case final String email) doc.id: email,
-    };
-  }
 
   final AdminRecordsFilterWorker _filterWorker;
   final AdminRecordsLocalStorage _localStorage;

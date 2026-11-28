@@ -240,18 +240,17 @@ class AdminClaimReviewViewModel extends ChangeNotifier {
       message = successMessage;
       return result;
     } on FirebaseFunctionsException catch (error) {
-      debugPrint('Admin claim action failed: ${error.code}');
+      debugPrint('Admin claim action failed: ${error.code} ${error.message}');
       if (!_disposed) {
-        message =
-            'Admin action error (${error.code}): '
-            '${error.message ?? 'Check the service and current record status.'}';
+        message = error.code == 'permission-denied'
+            ? 'Administrator access is required.'
+            : 'Action could not be completed. Refresh and check current statuses.';
       }
       return false;
     } catch (error) {
       debugPrint('Admin claim action failed: ${error.runtimeType}');
       if (!_disposed) {
-        message =
-            'Action could not be completed. Refresh and check current statuses.';
+        message = 'Action could not be completed. Refresh and check current statuses.';
       }
       return false;
     } finally {
