@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 
-import '../../admin/presentation/admin_search_records_screen.dart';
+import '../../admin/presentation/admin_navigation.dart';
 import '../../auth/data/auth_service.dart';
 import '../../auth/presentation/login_screen.dart';
 import '../viewmodel/report_bottleneck_view_model.dart';
 import '../viewmodel/report_registration_time_view_model.dart';
+import '../viewmodel/search_effectiveness_view_model.dart';
 import 'report_bottleneck_panel.dart';
 import 'report_registration_time_panel.dart';
+import 'search_effectiveness_panel.dart';
 
 // Staff Access opens this screen after admin validation.
 class AnalyticsDashboardScreen extends StatefulWidget {
@@ -14,16 +16,22 @@ class AnalyticsDashboardScreen extends StatefulWidget {
     super.key,
     this.reportBottleneckViewModel,
     this.reportRegistrationTimeViewModel,
+    this.searchEffectivenessViewModel,
     this.additionalPanels = const [],
     this.authService = const AuthService(),
     this.loginBuilder,
+    this.signOutOnBack = true,
   });
 
   final ReportBottleneckViewModel? reportBottleneckViewModel;
   final ReportRegistrationTimeViewModel? reportRegistrationTimeViewModel;
+  final SearchEffectivenessViewModel? searchEffectivenessViewModel;
   final List<Widget> additionalPanels;
   final AuthService authService;
   final WidgetBuilder? loginBuilder;
+
+  // False when it is opened from the admin dashboard (A01): back only returns.
+  final bool signOutOnBack;
 
   @override
   State<AnalyticsDashboardScreen> createState() =>
@@ -67,7 +75,11 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
           tooltip: 'Back',
-          onPressed: _signingOut ? null : _returnToLogin,
+          onPressed: _signingOut
+              ? null
+              : widget.signOutOnBack
+              ? _returnToLogin
+              : () => Navigator.of(context).maybePop(),
         ),
         title: const Text('Analytics'),
         backgroundColor: Colors.white,
@@ -80,7 +92,7 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
             onPressed: () {
               Navigator.of(context).push(
                 MaterialPageRoute<void>(
-                  builder: (_) => const AdminSearchRecordsScreen(),
+                  builder: (_) => adminTabScreen(AdminTab.search),
                 ),
               );
             },
@@ -103,6 +115,10 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
                   ReportRegistrationTimePanel(
                     viewModel: widget.reportRegistrationTimeViewModel,
                   ),
+                  const SizedBox(height: 20),
+                  SearchEffectivenessPanel(
+                    viewModel: widget.searchEffectivenessViewModel,
+                  ),
                   for (final panel in widget.additionalPanels)
                     Padding(
                       padding: const EdgeInsets.only(top: 20),
@@ -123,12 +139,12 @@ class _AnalyticsDashboardScreenState extends State<AnalyticsDashboardScreen> {
         selectedFontSize: 11,
         unselectedFontSize: 11,
         onTap: (index) {
-          if (index == 1) {
-            Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => const AdminSearchRecordsScreen(),
-              ),
-            );
+          final tab = AdminTab.values[index];
+          if (tab == AdminTab.dashboard) {
+            Navigator.of(context).popUntil((route) => route.isFirst);
+          } else {
+            // Same tabs as the rest of the staff side (A01-A04).
+            openAdminTab(context, tab, AdminTab.dashboard);
           }
         },
         items: const [

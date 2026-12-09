@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models/lost_report.dart';
 
@@ -52,7 +53,9 @@ class LostReportRepository {
     for (final doc in snapshot.docs) {
       try {
         list.add(LostReport.fromFirestore(doc.id, doc.data()));
-      } catch (_) {}
+      } catch (error) {
+        debugPrint('Skipped lost report ${doc.id}: ${error.runtimeType}');
+      }
     }
     return list;
   }

@@ -102,6 +102,7 @@ void main() {
             home: HomeScreen(
               authService: FakeAuthService(savedSession: true),
               lostReportRepository: HomeReports()..data = [],
+              searchScreenBuilder: (_) => const Text('Search screen'),
             ),
           ),
         ),
@@ -134,7 +135,16 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
 
-      for (final text in ['Search found items', 'Home', 'Search']) {
+      // The search card and the Search tab open the search screen (Sprint 4).
+      for (final text in ['Search found items', 'Search']) {
+        await tester.tap(find.text(text));
+        await tester.pumpAndSettle();
+        expect(find.text('Search screen'), findsOneWidget);
+        tester.state<NavigatorState>(find.byType(Navigator)).pop();
+        await tester.pumpAndSettle();
+      }
+
+      for (final text in ['Home']) {
         await tester.tap(find.text(text));
         await tester.pumpAndSettle();
         expect(find.byType(HomeScreen), findsOneWidget);

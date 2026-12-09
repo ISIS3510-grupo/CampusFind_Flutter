@@ -1,6 +1,6 @@
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:campusfind_flutter/core/network/connectivity_service.dart';
-import 'package:campusfind_flutter/features/admin/data/firestore_walk_in_repository.dart';
+import 'package:campusfind_flutter/features/admin/domain/walk_in_delivery_repository.dart';
 import 'package:campusfind_flutter/features/admin/presentation/admin_walk_in_screen.dart';
 import 'package:campusfind_flutter/features/admin/viewmodel/admin_walk_in_view_model.dart';
 import 'package:campusfind_flutter/features/auth/data/auth_service.dart';
@@ -97,14 +97,28 @@ AdminWalkInViewModel _model(
 void main() {
   tearDown(FoundInventoryRuntime.clear);
 
-  test('walk-in delivery exposes the callable error code', () async {
+  test('walk-in delivery maps the callable error to a user message', () async {
     final model = _model(_FailingDelivery(), _Network());
     addTearDown(model.dispose);
     await model.load('item');
     model.setEmail('student@uniandes.edu.co');
     model.setIdentityChecked(true);
     expect(await model.deliver('item'), false);
-    expect(model.error, contains('not-found'));
+    expect(
+      model.error,
+      'No student account or item was found for this delivery.',
+    );
+  });
+
+  test('changing the student email clears the identity check', () async {
+    final model = _model(_Delivery(), _Network());
+    addTearDown(model.dispose);
+    model.setEmail('student@uniandes.edu.co');
+    model.setIdentityChecked(true);
+    model.setEmail(' STUDENT@uniandes.edu.co ');
+    expect(model.identityChecked, true);
+    model.setEmail('other@uniandes.edu.co');
+    expect(model.identityChecked, false);
   });
 
   test(

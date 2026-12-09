@@ -241,3 +241,15 @@ test("idempotent delivery verifies consistent persisted states", async () => {
     ownershipVerified: true, physicalIdVerified: true })),
   { code: "failed-precondition" });
 });
+
+test("closeReport accepts a walk-in stored under the legacy report_item key", async () => {
+  const { docs, handlers, request } = fixture();
+  docs["lostReports/report"].status = "claimed";
+  docs["foundItems/item"].status = "claimed";
+  docs["claims/claim"].status = "rejected";
+  docs["claims/competitor"].status = "rejected";
+  docs["walkInDeliveries/report_item"] = { reportId: "report", foundItemId: "item" };
+  const result = await handlers.closeReport(request({ reportId: "report", foundItemId: "item" }));
+  assert.equal(result.changed, true);
+  assert.equal(docs["lostReports/report"].status, "closed");
+});

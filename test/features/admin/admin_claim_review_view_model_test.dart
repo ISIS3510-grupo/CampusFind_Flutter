@@ -124,7 +124,7 @@ class _MissingPrivateRepository extends _Repository {
 void main() {
   tearDown(FoundInventoryRuntime.clear);
 
-  test('delivery exposes the callable error code', () async {
+  test('delivery shows a short message for callable errors', () async {
     final model = AdminClaimReviewViewModel(
       repository: _FailingRepository(),
       authService: _Auth(),
@@ -135,7 +135,10 @@ void main() {
     model.setOwnershipChecked(true);
     model.setIdentityChecked(true);
     expect(await model.deliver(), false);
-    expect(model.message, contains('not-found'));
+    expect(
+      model.message,
+      'Action could not be completed. Refresh and check current statuses.',
+    );
   });
 
   test('advisory comparison mirrors shared ownership thresholds', () {

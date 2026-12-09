@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
 
@@ -5,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/data/found_item_repository.dart';
 import '../../../core/models/found_item.dart';
+import '../../analytics/services/search_query_tracker.dart';
 
 /// Parameters for filtering found items in a worker isolate.
 /// Plain data class that crosses isolate boundaries without capturing UI state.
@@ -28,11 +30,22 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
   SearchFoundItemsViewModel({
     FoundItemRepository? repository,
     ItemsFilterWorker? filterWorker,
+    SearchQueryTracker? tracker,
+    this.trackDelay = const Duration(milliseconds: 1500),
   }) : _repository = repository ?? const FoundItemRepository(),
-       _filterWorker = filterWorker ?? _filterInIsolate;
+       _filterWorker = filterWorker ?? _filterInIsolate,
+       _tracker = tracker;
+
+  // A search is recorded for the zero-result BQ only after the query stays the
+  // same for this long, so the prefixes typed on the way ("l", "la", "lap")
+  // are not counted as searches without results.
+  final Duration trackDelay;
+  Timer? _trackTimer;
+  void Function()? _pendingTrack;
 
   final FoundItemRepository _repository;
   final ItemsFilterWorker _filterWorker;
+  final SearchQueryTracker? _tracker;
 
   // Hilo worker creado (Worker Isolate) -> secondary thread with its own memory.
   // Multithreading tactic: filtering and search matching run in background isolate
@@ -63,23 +76,24 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
 
   Future<void> loadItems() async {
     if (_disposed) return;
-    if (_allItems.isEmpty) {
-      _isLoading = true;
-      _errorMessage = null;
-      notifyListeners();
-    }
+    // Every attempt clears the previous error, so a successful retry never
+    // keeps showing it.
+    _errorMessage = null;
+    if (_allItems.isEmpty) _isLoading = true;
+    notifyListeners();
 
     try {
       final items = await _repository.getAvailableItems();
       if (_disposed) return;
       _allItems = items;
 
-      final dynamicCategories = items
-          .map((item) => _capitalize(item.category.trim()))
-          .where((cat) => cat.isNotEmpty)
-          .toSet()
-          .toList()
-        ..sort();
+      final dynamicCategories =
+          items
+              .map((item) => _capitalize(item.category.trim()))
+              .where((cat) => cat.isNotEmpty)
+              .toSet()
+              .toList()
+            ..sort();
 
       // Ensure standard default categories from design are present
       final standardCategories = {'Electronics', 'Accessories'};
@@ -105,30 +119,13 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
 
   Future<void> setSearchQuery(String query) async {
     _searchQuery = query.trim().toLowerCase();
-    // Immediate responsive update
-    _filteredItems = computeFilteredFoundItems(
-      SearchFilterParams(
-        items: _allItems,
-        category: _selectedCategory,
-        query: _searchQuery,
-      ),
-    );
-    notifyListeners();
-    // Offload full filtering to worker isolate
+    // _applyFilter does the immediate pass and then the worker pass.
     await _applyFilter();
   }
 
   Future<void> selectCategory(String category) async {
     if (_selectedCategory == category) return;
     _selectedCategory = category;
-    _filteredItems = computeFilteredFoundItems(
-      SearchFilterParams(
-        items: _allItems,
-        category: _selectedCategory,
-        query: _searchQuery,
-      ),
-    );
-    notifyListeners();
     await _applyFilter();
   }
 
@@ -143,6 +140,10 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
     // Synchronous immediate assignment so UI and unit tests have results instantly
     _filteredItems = computeFilteredFoundItems(params);
     notifyListeners();
+    // The immediate pass already has the final count (the worker runs the same
+    // function), so the search is scheduled before the await: a newer query
+    // replaces it and closing the screen while the worker runs still records it.
+    _scheduleTrack(_filteredItems.length);
 
     // Multithreading execution via Worker Isolate
     final results = await _filterWorker(params);
@@ -160,7 +161,32 @@ class SearchFoundItemsViewModel extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // A search the user typed right before leaving still counts.
+    _flushTrack();
     super.dispose();
+  }
+
+  void _scheduleTrack(int resultCount) {
+    _trackTimer?.cancel();
+    _pendingTrack = null;
+    final tracker = _tracker;
+    if (tracker == null || _searchQuery.isEmpty) return;
+    final query = _searchQuery;
+    final category = _selectedCategory;
+    _pendingTrack = () => tracker.trackSearch(
+      query: query,
+      category: category,
+      resultCount: resultCount,
+    );
+    _trackTimer = Timer(trackDelay, _flushTrack);
+  }
+
+  void _flushTrack() {
+    _trackTimer?.cancel();
+    _trackTimer = null;
+    final track = _pendingTrack;
+    _pendingTrack = null;
+    track?.call();
   }
 }
 
@@ -172,10 +198,12 @@ List<FoundItem> computeFilteredFoundItems(SearchFilterParams params) {
   final cleanQuery = params.query.trim().toLowerCase();
 
   return params.items.where((item) {
-    final matchesCategory = cleanCategory == 'all' ||
+    final matchesCategory =
+        cleanCategory == 'all' ||
         item.category.trim().toLowerCase() == cleanCategory;
 
-    final matchesQuery = cleanQuery.isEmpty ||
+    final matchesQuery =
+        cleanQuery.isEmpty ||
         item.title.toLowerCase().contains(cleanQuery) ||
         item.publicDescription.toLowerCase().contains(cleanQuery) ||
         item.locationName.toLowerCase().contains(cleanQuery);

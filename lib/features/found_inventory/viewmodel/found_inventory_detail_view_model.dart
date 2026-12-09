@@ -75,16 +75,17 @@ class FoundInventoryDetailViewModel extends ChangeNotifier {
       }
       FoundInventoryRuntime.markVerified(uid);
 
-      item = await repository.getById(id, refresh: refresh);
+      // Await into locals: a stale load must not overwrite the current state.
+      final loaded = await repository.getById(id, refresh: refresh);
       if (!_current(generation, uid)) return;
+      item = loaded;
       if (item == null) {
         message = 'This found item could not be found.';
       } else {
         try {
-          privateOwnershipDetail = await repository.getPrivateOwnershipDetail(
-            id,
-          );
+          final detail = await repository.getPrivateOwnershipDetail(id);
           if (!_current(generation, uid)) return;
+          privateOwnershipDetail = detail;
           if (privateOwnershipDetail == null ||
               privateOwnershipDetail!.trim().isEmpty) {
             privateMessage = 'No private detail recorded.';
